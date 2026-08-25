@@ -4,6 +4,9 @@
  * so a single fixed precision is unreadable at one end or the other.
  */
 
+import { convert } from './engine/currency.ts';
+import type { Currency } from './engine/types.ts';
+
 /** Formats a cost, keeping small values legible without drowning large ones. */
 export function money(value: number | null | undefined, dash = '—'): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return dash;
@@ -13,6 +16,23 @@ export function money(value: number | null | undefined, dash = '—'): string {
   if (magnitude >= 1) return trim(value.toFixed(3));
   if (magnitude >= 0.001) return trim(value.toFixed(5));
   return value.toPrecision(3);
+}
+
+/**
+ * Formats a base-currency cost in another currency.
+ *
+ * Conversion happens here, at the last possible moment, so nothing upstream
+ * ever has to know which currency is on screen. A rate that cannot be
+ * converted through yields the dash, not a misleading zero.
+ */
+export function moneyIn(
+  value: number | null | undefined,
+  currency: Currency,
+  options: { symbol?: boolean } = {},
+): string {
+  const text = money(convert(value, currency));
+  if (!options.symbol || !currency.symbol || text === '—') return text;
+  return `${text}${currency.symbol}`;
 }
 
 /** Formats an ingredient quantity, which is often fractional after multipliers. */

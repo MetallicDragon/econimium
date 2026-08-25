@@ -25,6 +25,7 @@ import type {
   ShopEntry,
   Skill,
 } from '../src/lib/engine/types.ts';
+import { defaultCurrencies } from '../src/lib/engine/currency.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..');
@@ -405,6 +406,8 @@ async function main(): Promise<void> {
     tags: {},
     // Categories are made by hand in the app; the spreadsheet had none.
     shopCategories: [],
+    // The spreadsheet knew one currency, which is the base by definition.
+    currencies: defaultCurrencies(),
     globals: {
       foodCostPer1kCal: numOr(general.getRow(1).getCell('B'), 0),
       minWagePer1k: numOr(general.getRow(2).getCell('B'), 0),

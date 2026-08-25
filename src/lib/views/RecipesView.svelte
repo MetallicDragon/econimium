@@ -8,7 +8,10 @@
    * takes effect everywhere immediately.
    */
   import { app } from '../state/app.svelte.ts';
-  import { money, recipeLabel } from '../format.ts';
+  import { moneyIn, recipeLabel } from '../format.ts';
+
+  /** Costs here read in whichever currency the header selects. */
+  const shown = $derived(app.displayCurrency);
 
   let search = $state('');
   let onlyEnabled = $state(false);
@@ -170,7 +173,7 @@
               class="num"
               title="What this recipe would cost per unit, shown whether or not it's enabled, so you can compare before choosing"
             >
-              Cost / unit
+              Cost / unit{app.hasAlternateCurrencies ? ` (${shown.name})` : ''}
             </th>
           </tr>
         </thead>
@@ -206,7 +209,7 @@
                    only by where they're made. -->
               <td>{recipeLabel(recipe.name, recipe.table)}</td>
               <td class="num" class:missing={breakdown?.costPerUnit === null}>
-                {money(breakdown?.costPerUnit)}
+                {moneyIn(breakdown?.costPerUnit, shown)}
               </td>
             </tr>
           {/each}

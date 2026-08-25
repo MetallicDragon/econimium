@@ -20,10 +20,18 @@ import {
   getContext,
   type DataContext,
 } from '../data/contexts.ts';
+import {
+  BASE_CURRENCY_ID,
+  convert,
+  defaultCurrencies,
+  findCurrency,
+  toBase,
+} from '../engine/currency.ts';
 import { findUnconfiguredModules } from '../engine/economy.ts';
 import { solve, type Solution } from '../engine/prices.ts';
 import { computeSellPrice, type ShopPrice } from '../engine/shop.ts';
 import type {
+  Currency,
   GameData,
   Globals,
   Multipliers,
@@ -43,11 +51,24 @@ export interface ShopGroup {
   id: string | null;
   name: string;
   entries: ShopEntry[];
+  /**
+   * The currency this shelf is quoted in — its own if it has one, otherwise
+   * whichever is being displayed. Resolved here so a row never has to work it
+   * out for itself.
+   */
+  currency: Currency;
+  /** The shelf's own choice, as the picker shows it. Null means "follow the view". */
+  ownCurrencyId: string | null;
 }
 
 /** Ids need only be unique within one shop and never leave the browser. */
 function newCategoryId(): string {
   return `cat-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/** Likewise for currencies, which are also created by hand and never shared. */
+function newCurrencyId(): string {
+  return `cur-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
 const STORAGE_PREFIX = 'econimium:settings';
@@ -120,6 +141,13 @@ interface SavedPatch {
   }>;
   /** Also an array: the shelves are ordered by hand. Absent in older patches. */
   shopCategories?: ShopCategory[];
+  /**
+   * Every currency and its rate. Absent in patches saved before currencies
+   * existed, which is the same as having only the base one.
+   */
+  currencies?: Currency[];
+  /** Which currency the app was last showing. Absent means the base. */
+  displayCurrency?: string;
 }
 
 function freshData(contextId: string): GameData {
@@ -129,6 +157,13 @@ function freshData(contextId: string): GameData {
 export class AppState {
   contextId = $state<string>(DEFAULT_CONTEXT_ID);
   data = $state<GameData>(freshData(DEFAULT_CONTEXT_ID));
+
+  /**
+   * The currency figures are shown in. A view setting, not an economic one:
+   * the solve is always in base currency and conversion happens on the way to
+   * the screen, so switching this can never change what anything costs.
+   */
+  displayCurrencyId = $state<string>(BASE_CURRENCY_ID);
 
   readonly contexts: DataContext[] = CONTEXTS;
 
@@ -159,6 +194,62 @@ export class AppState {
 
   cost(item: string): number | null {
     return this.solution.prices.get(item)?.cost ?? null;
+  }
+
+  // ---- Currencies ----------------------------------------------------------
+
+  currencies = $derived(this.data.currencies);
+
+  /** True once there is a second currency, and so something to switch between. */
+  hasAlternateCurrencies = $derived(this.data.currencies.length > 1);
+
+  /** The currency everything is stored in — always first, always rate 1. */
+  baseCurrency = $derived(findCurrency(this.data.currencies, BASE_CURRENCY_ID));
+
+  displayCurrency = $derived(findCurrency(this.data.currencies, this.displayCurrencyId));
+
+  /** Base-currency figure -> what to show. */
+  toDisplay(value: number | null | undefined, currency = this.displayCurrency): number | null {
+    return convert(value, currency);
+  }
+
+  /** What the user typed while looking at `currency` -> what to store. */
+  fromDisplay(value: number | null | undefined, currency = this.displayCurrency): number | null {
+    return toBase(value, currency);
+  }
+
+  setDisplayCurrency(id: string): void {
+    this.displayCurrencyId = findCurrency(this.data.currencies, id).id;
+  }
+
+  /** Adds a currency at par, for the user to name and rate. Returns its id. */
+  addCurrency(name: string): string | null {
+    const trimmed = name.trim();
+    if (!trimmed) return null;
+    const id = newCurrencyId();
+    this.data.currencies.push({ id, name: trimmed, symbol: '', ratePerBase: 1 });
+    return id;
+  }
+
+  /**
+   * Removes a currency, and everything that pointed at it: shelves priced in
+   * it fall back to the displayed currency, and the view returns to base if it
+   * was showing the one just deleted. The base currency itself is what every
+   * stored figure means, so it cannot be removed.
+   */
+  removeCurrency(id: string): void {
+    if (id === BASE_CURRENCY_ID) return;
+    this.data.currencies = this.data.currencies.filter((currency) => currency.id !== id);
+    for (const category of this.data.shopCategories) {
+      if (category.currencyId === id) category.currencyId = null;
+    }
+    if (this.displayCurrencyId === id) this.displayCurrencyId = BASE_CURRENCY_ID;
+  }
+
+  /** Prices a shelf in one currency, or in null to follow the displayed one. */
+  setCategoryCurrency(categoryId: string, currencyId: string | null): void {
+    const category = this.data.shopCategories.find((entry) => entry.id === categoryId);
+    if (category) category.currencyId = currencyId;
   }
 
   /** Talents for one recipe, defaulting to no effect. */
@@ -252,6 +343,14 @@ export class AppState {
     return computeSellPrice(entry, this.cost(entry.item), this.data.shopSettings);
   }
 
+  /** The currency a stocked item is quoted in, via the shelf it sits on. */
+  currencyForEntry(entry: ShopEntry): Currency {
+    const category = this.data.shopCategories.find((c) => c.id === entry.categoryId);
+    return category?.currencyId
+      ? findCurrency(this.data.currencies, category.currencyId)
+      : this.displayCurrency;
+  }
+
   /** Items not already stocked, for the add picker. */
   stockableItems = $derived.by(() => {
     const stocked = new Set(this.data.shopSelling.map((entry) => entry.item));
@@ -322,15 +421,27 @@ export class AppState {
         id: category.id,
         name: category.name,
         entries: buckets.get(category.id)!,
+        currency: category.currencyId
+          ? findCurrency(this.data.currencies, category.currencyId)
+          : this.displayCurrency,
+        ownCurrencyId: category.currencyId,
       })),
-      { id: null, name: 'Uncategorised', entries: buckets.get(null)! },
+      {
+        id: null,
+        name: 'Uncategorised',
+        entries: buckets.get(null)!,
+        // Nothing to price it in of its own: unfiled stock isn't a store.
+        currency: this.displayCurrency,
+        ownCurrencyId: null,
+      },
     ];
   });
 
   addShopCategory(name: string): boolean {
     const trimmed = name.trim();
     if (!trimmed) return false;
-    this.data.shopCategories.push({ id: newCategoryId(), name: trimmed });
+    // A new shelf follows the view until it is told otherwise.
+    this.data.shopCategories.push({ id: newCategoryId(), name: trimmed, currencyId: null });
     return true;
   }
 
@@ -485,6 +596,8 @@ export class AppState {
       itemOverrides,
       shopEntries,
       shopCategories: this.data.shopCategories.map((category) => ({ ...category })),
+      currencies: this.data.currencies.map((currency) => ({ ...currency })),
+      displayCurrency: this.displayCurrencyId,
     };
   }
 
@@ -493,6 +606,7 @@ export class AppState {
     const next = freshData(this.contextId);
     if (patch.version !== PATCH_VERSION) {
       this.data = next;
+      this.displayCurrencyId = BASE_CURRENCY_ID;
       return;
     }
 
@@ -552,11 +666,35 @@ export class AppState {
       item.overrideValue = saved.overrideValue;
     }
 
+    // Currencies and their rates are wholly the user's, so the saved list
+    // replaces the dataset's. The base must survive whatever arrives, since it
+    // is what every other stored figure is denominated in.
+    if (Array.isArray(patch.currencies) && patch.currencies.length > 0) {
+      const base = patch.currencies.find((currency) => currency.id === BASE_CURRENCY_ID);
+      next.currencies = [
+        { ...(base ?? defaultCurrencies()[0]!), id: BASE_CURRENCY_ID, ratePerBase: 1 },
+        ...patch.currencies.filter((currency) => currency.id !== BASE_CURRENCY_ID),
+      ];
+    }
+    const currencyIds = new Set(next.currencies.map((currency) => currency.id));
+    this.displayCurrencyId = currencyIds.has(patch.displayCurrency ?? '')
+      ? patch.displayCurrency!
+      : BASE_CURRENCY_ID;
+
     // The shop list is entirely user-curated, order included, so the saved
     // array replaces whatever the dataset shipped rather than merging into it.
     // Items the dataset no longer knows about are dropped.
     if (Array.isArray(patch.shopCategories)) {
-      next.shopCategories = patch.shopCategories.map((category) => ({ ...category }));
+      next.shopCategories = patch.shopCategories.map((category) => ({
+        ...category,
+        // Absent in patches saved before shelves could carry a currency, and
+        // dangling if the currency it named has since gone: either way the
+        // shelf falls back to whatever is being displayed.
+        currencyId:
+          category.currencyId && currencyIds.has(category.currencyId)
+            ? category.currencyId
+            : null,
+      }));
     }
     if (Array.isArray(patch.shopEntries)) {
       const knownItems = new Set(next.items.map((item) => item.name));
@@ -593,14 +731,18 @@ export class AppState {
       const stored = localStorage.getItem(this.storageKey);
       if (!stored) {
         // Nothing saved for this context — start from its pristine dataset
-        // rather than inheriting whatever the previous context had.
+        // rather than inheriting whatever the previous context had. The
+        // displayed currency goes with it: the outgoing context's currencies
+        // do not exist here.
         this.data = freshData(this.contextId);
+        this.displayCurrencyId = BASE_CURRENCY_ID;
         return;
       }
       this.applyPatch(JSON.parse(stored) as SavedPatch);
     } catch (error) {
       console.warn('Could not load saved settings; starting fresh', error);
       this.data = freshData(this.contextId);
+      this.displayCurrencyId = BASE_CURRENCY_ID;
     }
   }
 
@@ -644,6 +786,7 @@ export class AppState {
 
   reset(): void {
     this.data = freshData(this.contextId);
+    this.displayCurrencyId = BASE_CURRENCY_ID;
     try {
       localStorage.removeItem(this.storageKey);
     } catch {

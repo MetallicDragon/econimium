@@ -97,6 +97,23 @@
     {/if}
   </label>
 
+  <!-- Only worth the space once a second currency exists; until then there is
+       nothing to switch to and the base needs no announcing. -->
+  {#if app.hasAlternateCurrencies}
+    <label class="currency">
+      <span class="sr-only">Show prices in</span>
+      <select
+        title="Show every price in this currency. Shop categories pinned to a currency of their own keep it."
+        value={app.displayCurrencyId}
+        onchange={(event) => app.setDisplayCurrency(event.currentTarget.value)}
+      >
+        {#each app.currencies as currency (currency.id)}
+          <option value={currency.id}>{currency.name}</option>
+        {/each}
+      </select>
+    </label>
+  {/if}
+
   <nav>
     {#each TABS as item (item.id)}
       <button class="tab" class:active={tab === item.id} onclick={() => (tab = item.id)}>
@@ -189,6 +206,11 @@
     display: flex;
     align-items: center;
     gap: 0.4rem;
+  }
+
+  .currency {
+    display: flex;
+    align-items: center;
   }
 
   .context select {

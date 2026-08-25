@@ -8,7 +8,7 @@
    * if it shows the same thing.
    */
   import { app } from '../state/app.svelte.ts';
-  import { money } from '../format.ts';
+  import { moneyIn } from '../format.ts';
   import type { Multipliers } from '../engine/types.ts';
   import RecipeTree from './RecipeTree.svelte';
 
@@ -65,7 +65,8 @@
   </div>
 {:else if price?.fromOverride}
   <p class="note">
-    Priced at a fixed {money(price.cost)}. Clear that price to cost it from recipes instead.
+    Priced at a fixed {moneyIn(price.cost, app.displayCurrency)}. Clear that price to cost it from
+    recipes instead.
   </p>
 {:else}
   <p class="note missing">

@@ -7,12 +7,17 @@
    * Categories are the same idea one level up — shelves you name yourself, so
    * the table can be arranged the way the stall actually is. Everything starts
    * unfiled, and stays that way until you make a shelf to put it on.
+   *
+   * A shelf can also be pinned to a currency, which is what makes two stores
+   * trading in two currencies readable from one table: each shelf is already
+   * quoted in the money that store takes, with no conversion done by hand.
    */
   import { tick } from 'svelte';
   import { app, type ShopGroup } from '../state/app.svelte.ts';
   import { sellMultiplier } from '../engine/shop.ts';
-  import { money, percent } from '../format.ts';
-  import type { ShopEntry } from '../engine/types.ts';
+  import { moneyIn, percent } from '../format.ts';
+  import { convert, toBase } from '../engine/currency.ts';
+  import type { Currency, ShopEntry } from '../engine/types.ts';
   import ItemConfig from '../components/ItemConfig.svelte';
 
   const settings = $derived(app.data.shopSettings);
@@ -21,6 +26,8 @@
   const groups = $derived(app.shopGroups);
   /** Until there is a shelf to file things on, the table is just a flat list. */
   const hasCategories = $derived(app.data.shopCategories.length > 0);
+  /** Currency controls only earn their space once there is a choice to make. */
+  const multiCurrency = $derived(app.hasAlternateCurrencies);
 
   let toAdd = $state('');
   let addError = $state('');
@@ -59,6 +66,25 @@
   /** Percentages are stored as fractions; show them as whole numbers. */
   function toPercent(fraction: number): number {
     return Math.round(fraction * 1e6) / 1e4;
+  }
+
+  /**
+   * The flat addition, shown in the currency of the shelf it is on.
+   *
+   * It is stored in base like everything else, but typing it in base while
+   * reading a converted row is exactly the mental arithmetic this feature
+   * exists to remove — so it is edited in the money the store actually takes.
+   */
+  function flatInDisplay(entry: ShopEntry, currency: Currency): number | string {
+    if (entry.flatAddition === null) return '';
+    const shown = convert(entry.flatAddition, currency);
+    // Rounded because the round trip through a rate leaves float dust that
+    // would otherwise show up in the input as 4.999999999999999.
+    return shown === null ? '' : Math.round(shown * 1e6) / 1e6;
+  }
+
+  function setFlat(item: string, raw: string, currency: Currency) {
+    app.setShopTweak(item, 'flatAddition', raw === '' ? null : toBase(Number(raw), currency));
   }
 
   function endDrag() {
@@ -298,6 +324,28 @@
                 {group.entries.length}
                 {group.entries.length === 1 ? 'item' : 'items'}
               </span>
+              {#if multiCurrency}
+                {#if categoryId === null}
+                  <!-- Unfiled stock isn't a store, so it has no currency of its
+                       own and simply follows the view. -->
+                  <span class="shelf-currency note">in {group.currency.name}</span>
+                {:else}
+                  <label class="shelf-currency">
+                    <span class="sr-only">Currency this category is priced in</span>
+                    <select
+                      title="Price this category in its own currency — set it to the money the store on this shelf actually takes"
+                      value={group.ownCurrencyId ?? ''}
+                      onchange={(event) =>
+                        app.setCategoryCurrency(categoryId, event.currentTarget.value || null)}
+                    >
+                      <option value="">Follow view ({app.displayCurrency.name})</option>
+                      {#each app.currencies as currency (currency.id)}
+                        <option value={currency.id}>{currency.name}</option>
+                      {/each}
+                    </select>
+                  </label>
+                {/if}
+              {/if}
               {#if categoryId !== null}
                 <button
                   class="remove"
@@ -378,13 +426,17 @@
                   onchange={(event) =>
                     app.setSellPriceAsCost(entry.item, event.currentTarget.checked)}
                 />
-                {money(price.price)}
+                <!-- The one number you read off at the counter, so it carries
+                     the symbol when more than one currency is in play. -->
+                {moneyIn(price.price, group.currency, { symbol: multiCurrency })}
               </span>
             </td>
             <td class="num" class:negative={price.margin !== null && price.margin < 0}>
-              {money(price.margin)}
+              {moneyIn(price.margin, group.currency)}
             </td>
-            <td class="num dim" class:missing={price.cost === null}>{money(price.cost)}</td>
+            <td class="num dim" class:missing={price.cost === null}>
+              {moneyIn(price.cost, group.currency)}
+            </td>
             <td class="num">
               <span class="pct">
                 <input
@@ -408,11 +460,9 @@
                 type="number"
                 step="any"
                 placeholder="0"
-                value={entry.flatAddition ?? ''}
-                oninput={(event) => {
-                  const raw = event.currentTarget.value;
-                  app.setShopTweak(entry.item, 'flatAddition', raw === '' ? null : Number(raw));
-                }}
+                title="Added after markup, in {group.currency.name}"
+                value={flatInDisplay(entry, group.currency)}
+                oninput={(event) => setFlat(entry.item, event.currentTarget.value, group.currency)}
               />
             </td>
             <td class="grip">
@@ -458,6 +508,10 @@
     move an item between categories or a category up and down; deleting a category leaves its items
     under Uncategorised rather than unstocking them. Use the ⚙ beside an item to reach every
     setting that affects its cost.
+    {#if multiCurrency}
+      Pin a category to a currency and its rows — sell, margin, cost and flat addition alike — are
+      quoted in that money, so two stores taking two currencies can be priced from this one table.
+    {/if}
   </p>
 {/if}
 
@@ -621,6 +675,26 @@
   .heading-count {
     color: var(--text-dim);
     font-size: 0.8rem;
+  }
+
+  .shelf-currency select {
+    font-size: 0.8rem;
+    padding: 0.1rem 0.25rem;
+  }
+
+  .shelf-currency.note {
+    color: var(--text-dim);
+    font-size: 0.8rem;
+    font-style: italic;
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   .tail td {

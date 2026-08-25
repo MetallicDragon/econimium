@@ -1,7 +1,8 @@
 <script lang="ts">
   import { app } from '../state/app.svelte.ts';
   import { cheapestFuel } from '../engine/economy.ts';
-  import { money, multiplier } from '../format.ts';
+  import { BASE_CURRENCY_ID } from '../engine/currency.ts';
+  import { moneyIn, multiplier } from '../format.ts';
   import type { Multipliers, UpgradeModule } from '../engine/types.ts';
   import ModuleChips from '../components/ModuleChips.svelte';
   import NumberField from '../components/NumberField.svelte';
@@ -40,6 +41,17 @@
   let tableFilter = $state('');
   let moduleFilter = $state('');
   let skillFilter = $state('');
+  let newCurrency = $state('');
+
+  const currencies = $derived(app.currencies);
+  /** Every figure stored anywhere in the app is in this one. */
+  const base = $derived(app.baseCurrency);
+  /** Derived readouts follow the view; the inputs beside them do not. */
+  const shown = $derived(app.displayCurrency);
+
+  function addCurrency() {
+    if (app.addCurrency(newCurrency)) newCurrency = '';
+  }
 
   const visibleSkills = $derived.by(() => {
     const needle = skillFilter.trim().toLowerCase();
@@ -63,11 +75,110 @@
 
 </script>
 
+<section class="currencies">
+  <h2>Currencies</h2>
+  <p class="hint">
+    Every figure in the app is stored in one base currency; the others exist to show those same
+    figures elsewhere. A rate is what one {base.name} is worth in that currency — enter 4 if
+    everything costs four times as many of them. Rates are yours to set: they are whatever the
+    market is trading at, which the game itself never reports.
+  </p>
+  <table>
+    <thead>
+      <tr>
+        <th>Currency</th>
+        <th>Symbol</th>
+        <th class="num">Per 1 {base.name}</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {#each currencies as currency (currency.id)}
+        {@const isBase = currency.id === BASE_CURRENCY_ID}
+        <tr>
+          <td>
+            <input
+              type="text"
+              value={currency.name}
+              aria-label="Name of this currency"
+              oninput={(event) => (currency.name = event.currentTarget.value)}
+            />
+          </td>
+          <td>
+            <input
+              class="symbol"
+              type="text"
+              value={currency.symbol}
+              placeholder="—"
+              aria-label="Symbol shown after amounts in {currency.name}"
+              oninput={(event) => (currency.symbol = event.currentTarget.value)}
+            />
+          </td>
+          <td class="num">
+            {#if isBase}
+              <!-- The base is the yardstick, so its rate against itself is not
+                   a number anyone gets to choose. -->
+              <span class="fixed-rate">1</span>
+            {:else}
+              <input
+                type="number"
+                min="0"
+                step="any"
+                value={currency.ratePerBase}
+                aria-label="What one {base.name} is worth in {currency.name}"
+                oninput={(event) => (currency.ratePerBase = Number(event.currentTarget.value || 0))}
+              />
+            {/if}
+          </td>
+          <td>
+            {#if isBase}
+              <span class="badge">base</span>
+            {:else}
+              <button
+                class="remove"
+                title="Remove {currency.name}"
+                aria-label="Remove the currency {currency.name}"
+                onclick={() => app.removeCurrency(currency.id)}
+              >
+                ×
+              </button>
+            {/if}
+          </td>
+        </tr>
+      {/each}
+    </tbody>
+  </table>
+
+  <label class="field adder">
+    <span class="label">Add a currency</span>
+    <span class="control">
+      <input
+        type="text"
+        placeholder="e.g. Trader Credits"
+        bind:value={newCurrency}
+        onkeydown={(event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            addCurrency();
+          }
+        }}
+      />
+      <button onclick={addCurrency}>Add</button>
+    </span>
+  </label>
+  <p class="hint">
+    With more than one defined, the currency picker in the header switches what every figure is
+    shown in, and a shop category can be pinned to a currency of its own — which is how you price
+    two stores trading in two currencies from one table.
+  </p>
+</section>
+
 <section>
   <h2>Economy</h2>
   <p class="hint">
     Labor is paid in food for skilled crafters and at minimum wage otherwise, so these two numbers
-    set the floor under every recipe.
+    set the floor under every recipe. These are the base figures everything else is derived from,
+    so they are always entered in {base.name}, whatever the view is set to.
   </p>
   <div class="grid">
     <NumberField label="Food cost per 1000 calories" bind:value={globals.foodCostPer1kCal} min={0} />
@@ -80,7 +191,8 @@
   <h2>Fuel &amp; power</h2>
   <p class="hint">
     Tables burn the cheapest fuel available. Electricity is priced by what the generator burns to
-    produce a watt.
+    produce a watt. Fuel prices are entered in {base.name}; the figures derived from them read in
+    {shown.name}.
   </p>
   <table>
     <thead>
@@ -92,7 +204,9 @@
           <td>{burnable.name}</td>
           <td class="num"><input type="number" bind:value={burnable.price} min="0" step="any" /></td>
           <td class="num"><input type="number" bind:value={burnable.joules} min="0" step="any" /></td>
-          <td class="num">{money(burnable.joules > 0 ? burnable.price / burnable.joules : null)}</td>
+          <td class="num">
+            {moneyIn(burnable.joules > 0 ? burnable.price / burnable.joules : null, shown)}
+          </td>
           <td>
             {#if burnable.name === fuel.name}<span class="badge">cheapest</span>{/if}
           </td>
@@ -106,7 +220,7 @@
     <NumberField label="Generator watts consumed" bind:value={globals.generator.wattsConsumed} min={0} />
     <div class="readout">
       <span class="label">Electricity cost per watt</span>
-      <span class="value num">{money(economy.electricCostPerWatt)}</span>
+      <span class="value num">{moneyIn(economy.electricCostPerWatt, shown)}</span>
     </div>
   </div>
 </section>
@@ -225,7 +339,7 @@
           <td class="num"><input type="number" min="0" step="any" bind:value={table.burnableWatts} /></td>
           <td class="num"><input type="number" min="0" step="any" bind:value={table.electricWatts} /></td>
           <td class="num"><input type="number" min="0" step="any" bind:value={table.ppmPerHour} /></td>
-          <td class="num dim">{money(economy.tableCostPerSecond.get(table.name))}</td>
+          <td class="num dim">{moneyIn(economy.tableCostPerSecond.get(table.name), shown)}</td>
         </tr>
       {/each}
     </tbody>
@@ -282,7 +396,7 @@
           </td>
           <td>{skill.name}</td>
           <td class="num"><input type="number" bind:value={skill.level} min="0" max="10" step="1" /></td>
-          <td class="num">{money(economics?.laborCostPer1k)}</td>
+          <td class="num">{moneyIn(economics?.laborCostPer1k, shown)}</td>
           {#each TALENT_FIELDS as field (field.key)}
             <td class="num">
               <span class="pct">
@@ -452,5 +566,51 @@
   .readout .value {
     font-family: var(--mono);
     padding: 0.25rem 0;
+  }
+
+  /* Currency names are words, not figures, so they escape the narrow
+     right-aligned numeric inputs the rest of this page uses. */
+  .currencies td input[type='text'] {
+    width: 12rem;
+    text-align: left;
+  }
+
+  .currencies .symbol {
+    width: 4rem;
+    text-align: center;
+  }
+
+  .currencies .fixed-rate {
+    font-family: var(--mono);
+    color: var(--text-dim);
+  }
+
+  .currencies .adder {
+    margin-top: 0.75rem;
+    max-width: 22rem;
+  }
+
+  .currencies .adder .label {
+    color: var(--text-dim);
+    font-size: 0.8rem;
+  }
+
+  .currencies .adder .control {
+    display: flex;
+    gap: 0.4rem;
+  }
+
+  .currencies .adder input {
+    flex: 1;
+    width: auto;
+    text-align: left;
+  }
+
+  .currencies .remove {
+    background: none;
+    border: none;
+    color: var(--text-dim);
+    padding: 0 0.2rem;
+    line-height: 1;
   }
 </style>

@@ -11,6 +11,7 @@ import {
   DEFAULT_CONTEXT_ID,
   LEGACY_CONTEXT_ID,
 } from '../src/lib/data/contexts.ts';
+import { BASE_CURRENCY_ID, convert, toBase } from '../src/lib/engine/currency.ts';
 
 /** Minimal in-memory stand-in for the browser's localStorage. */
 function installStorage(): Map<string, string> {
@@ -418,5 +419,180 @@ describe('shop categories', () => {
     const reloaded = new AppState();
     reloaded.restore();
     expect(layout(reloaded)).toEqual([['Uncategorised', [names[0]]]]);
+  });
+});
+
+/**
+ * Currencies exist so two stores trading in two currencies can be priced from
+ * one table. What matters is that the conversion is only ever skin-deep — the
+ * stored economy never moves — and that nothing is left pointing at a currency
+ * that has gone.
+ */
+describe('currencies', () => {
+  function withCurrency(name: string, rate: number): { app: AppState; id: string } {
+    const app = new AppState();
+    app.restore();
+    const id = app.addCurrency(name)!;
+    app.currencies.find((currency) => currency.id === id)!.ratePerBase = rate;
+    return { app, id };
+  }
+
+  it('starts with only the base currency, and so nothing to switch between', () => {
+    const app = new AppState();
+    app.restore();
+    expect(app.currencies.map((currency) => currency.id)).toEqual([BASE_CURRENCY_ID]);
+    expect(app.hasAlternateCurrencies).toBe(false);
+    expect(app.displayCurrencyId).toBe(BASE_CURRENCY_ID);
+  });
+
+  it('refuses to name a currency nothing at all', () => {
+    const app = new AppState();
+    app.restore();
+    expect(app.addCurrency('   ')).toBe(null);
+    expect(app.currencies).toHaveLength(1);
+  });
+
+  it('converts both ways about a rate', () => {
+    const { app, id } = withCurrency('Credits', 4);
+    const credits = app.currencies.find((currency) => currency.id === id)!;
+
+    expect(convert(3.25, credits)).toBe(13);
+    expect(toBase(13, credits)).toBe(3.25);
+    // A rate still being typed converts to nothing rather than to 0 or ∞.
+    credits.ratePerBase = 0;
+    expect(convert(3.25, credits)).toBe(null);
+    expect(toBase(13, credits)).toBe(null);
+  });
+
+  it('leaves every stored figure alone when the view changes', () => {
+    const { app, id } = withCurrency('Credits', 4);
+    app.data.globals.foodCostPer1kCal = 12;
+    const before = JSON.stringify(app.toPatch().globals);
+    const item = app.data.items[0]!.name;
+    const cost = app.cost(item);
+
+    app.setDisplayCurrency(id);
+
+    expect(JSON.stringify(app.toPatch().globals)).toBe(before);
+    expect(app.cost(item)).toBe(cost);
+    // Only the way it is shown moved, and by exactly the rate.
+    expect(app.toDisplay(cost)).toBe(cost === null ? null : cost * 4);
+  });
+
+  it('pins a category to its own currency and leaves the rest following the view', () => {
+    const { app, id } = withCurrency('Credits', 4);
+    const names = app.data.items.slice(0, 2).map((item) => item.name);
+    for (const name of names) app.addShopItem(name);
+    app.addShopCategory('Trading Post');
+    const shelf = app.data.shopCategories[0]!.id;
+    app.placeShopItem(names[0]!, shelf, null);
+    app.setCategoryCurrency(shelf, id);
+
+    const [pinned, unfiled] = app.shopGroups;
+    expect(pinned!.currency.id).toBe(id);
+    expect(pinned!.ownCurrencyId).toBe(id);
+    // The unfiled shelf is not a store, so it has no currency of its own.
+    expect(unfiled!.currency.id).toBe(BASE_CURRENCY_ID);
+    expect(unfiled!.ownCurrencyId).toBe(null);
+
+    // Switching the view moves the shelf that follows it, not the pinned one.
+    app.setDisplayCurrency(id);
+    expect(app.shopGroups[0]!.currency.id).toBe(id);
+    expect(app.shopGroups[1]!.currency.id).toBe(id);
+  });
+
+  it('carries currencies, rates and the pinned shelf across a reload', () => {
+    const { app, id } = withCurrency('Credits', 4);
+    app.addShopCategory('Trading Post');
+    const shelf = app.data.shopCategories[0]!.id;
+    app.setCategoryCurrency(shelf, id);
+    app.setDisplayCurrency(id);
+    app.save();
+
+    const reloaded = new AppState();
+    reloaded.restore();
+    expect(reloaded.currencies.map((currency) => currency.name)).toEqual([
+      'Base currency',
+      'Credits',
+    ]);
+    expect(reloaded.currencies[1]!.ratePerBase).toBe(4);
+    expect(reloaded.displayCurrencyId).toBe(id);
+    expect(reloaded.data.shopCategories[0]!.currencyId).toBe(id);
+  });
+
+  it('keeps currencies separate across contexts', () => {
+    const { app, id } = withCurrency('Credits', 4);
+    app.setDisplayCurrency(id);
+    app.save();
+
+    app.switchContext(VANILLA);
+    expect(app.currencies).toHaveLength(1);
+    // The outgoing context's currency does not exist here, so the view cannot
+    // still be pointing at it.
+    expect(app.displayCurrencyId).toBe(BASE_CURRENCY_ID);
+  });
+
+  it('will not remove the base currency, which is what every figure means', () => {
+    const app = new AppState();
+    app.restore();
+    app.removeCurrency(BASE_CURRENCY_ID);
+    expect(app.currencies.map((currency) => currency.id)).toEqual([BASE_CURRENCY_ID]);
+  });
+
+  it('unpins shelves and resets the view when a currency is removed', () => {
+    const { app, id } = withCurrency('Credits', 4);
+    app.addShopCategory('Trading Post');
+    const shelf = app.data.shopCategories[0]!.id;
+    app.setCategoryCurrency(shelf, id);
+    app.setDisplayCurrency(id);
+
+    app.removeCurrency(id);
+
+    expect(app.currencies).toHaveLength(1);
+    expect(app.data.shopCategories[0]!.currencyId).toBe(null);
+    expect(app.displayCurrencyId).toBe(BASE_CURRENCY_ID);
+    expect(app.shopGroups[0]!.currency.id).toBe(BASE_CURRENCY_ID);
+  });
+
+  it('rescues a patch whose currencies went missing or dangled', () => {
+    const { app, id } = withCurrency('Credits', 4);
+    app.addShopCategory('Trading Post');
+    app.setCategoryCurrency(app.data.shopCategories[0]!.id, id);
+    app.setDisplayCurrency(id);
+    app.save();
+
+    // A patch that lost its currency list — an older save, or one hand-edited
+    // on the way back in. The shelf and the view must fall back to base rather
+    // than name something that no longer exists.
+    const key = storageKeyFor(app.contextId);
+    const patch = JSON.parse(localStorage.getItem(key)!);
+    delete patch.currencies;
+    localStorage.setItem(key, JSON.stringify(patch));
+
+    const reloaded = new AppState();
+    reloaded.restore();
+    expect(reloaded.currencies.map((currency) => currency.id)).toEqual([BASE_CURRENCY_ID]);
+    expect(reloaded.displayCurrencyId).toBe(BASE_CURRENCY_ID);
+    expect(reloaded.data.shopCategories[0]!.currencyId).toBe(null);
+  });
+
+  it('keeps the base currency base however a patch names it', () => {
+    const app = new AppState();
+    app.restore();
+    app.save();
+
+    // A hand-edited patch that tried to re-rate the base. Everything stored is
+    // denominated in it, so its rate against itself is not negotiable.
+    const key = storageKeyFor(app.contextId);
+    const patch = JSON.parse(localStorage.getItem(key)!);
+    patch.currencies = [{ id: BASE_CURRENCY_ID, name: 'Gold', symbol: 'g', ratePerBase: 7 }];
+    localStorage.setItem(key, JSON.stringify(patch));
+
+    const reloaded = new AppState();
+    reloaded.restore();
+    expect(reloaded.baseCurrency.ratePerBase).toBe(1);
+    // Its name and symbol are still the user's to choose.
+    expect(reloaded.baseCurrency.name).toBe('Gold');
+    expect(reloaded.baseCurrency.symbol).toBe('g');
   });
 });

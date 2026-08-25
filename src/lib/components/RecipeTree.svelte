@@ -5,8 +5,11 @@
    * spreadsheet could never give you.
    */
   import { app } from '../state/app.svelte.ts';
-  import { amount, money, multiplier } from '../format.ts';
+  import { amount, moneyIn, multiplier } from '../format.ts';
   import Self from './RecipeTree.svelte';
+
+  /** The tree is one item's costs, so it reads wholly in the displayed currency. */
+  const shown = $derived(app.displayCurrency);
 
   interface Props {
     item: string;
@@ -83,8 +86,8 @@
       {/if}
     </span>
 
-    <span class="num unit">{money(unitCost)}</span>
-    <span class="num total" class:missing={subtotal === null}>{money(subtotal)}</span>
+    <span class="num unit">{moneyIn(unitCost, shown)}</span>
+    <span class="num total" class:missing={subtotal === null}>{moneyIn(subtotal, shown)}</span>
   </div>
 
   {#if open && breakdown && !boughtIn}
@@ -137,7 +140,7 @@
           <span class="name">labor</span>
           <span class="tag">{breakdown.skill}</span>
           <span class="num unit"></span>
-          <span class="num total">{money(breakdown.laborCost * perUnit)}</span>
+          <span class="num total">{moneyIn(breakdown.laborCost * perUnit, shown)}</span>
         </div>
       {/if}
 
@@ -147,7 +150,7 @@
           <span class="name">table running cost</span>
           <span class="tag">{breakdown.table}</span>
           <span class="num unit"></span>
-          <span class="num total">{money(breakdown.timeCost * perUnit)}</span>
+          <span class="num total">{moneyIn(breakdown.timeCost * perUnit, shown)}</span>
         </div>
       {/if}
 
@@ -160,9 +163,9 @@
           <span class="tag">
             {byproduct.unitPrice === null ? 'unpriced — credits nothing' : 'credited back'}
           </span>
-          <span class="num unit">{money(byproduct.unitPrice)}</span>
+          <span class="num unit">{moneyIn(byproduct.unitPrice, shown)}</span>
           <span class="num total credit">
-            {byproduct.credit === 0 ? '—' : `−${money(byproduct.credit * perUnit)}`}
+            {byproduct.credit === 0 ? '—' : `−${moneyIn(byproduct.credit * perUnit, shown)}`}
           </span>
         </div>
       {/each}

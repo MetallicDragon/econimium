@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { solve } from '../src/lib/engine/prices.ts';
 import { findUnconfiguredModules } from '../src/lib/engine/economy.ts';
 import { computeSellPrice } from '../src/lib/engine/shop.ts';
+import { defaultCurrencies } from '../src/lib/engine/currency.ts';
 import type {
   GameData,
   Item,
@@ -52,6 +53,7 @@ function baseData(partial: Partial<GameData> = {}): GameData {
     shopSettings: { taxRate: 0, sellMarkup: 0 },
     shopSelling: [],
     shopCategories: [],
+    currencies: defaultCurrencies(),
     ...partial,
   };
 }

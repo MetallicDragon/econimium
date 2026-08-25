@@ -176,6 +176,28 @@ export interface ShopSettings {
 }
 
 /**
+ * A currency in circulation, valued against the base one everything is costed
+ * in.
+ *
+ * Servers commonly run several at once — a metal-backed currency, a government
+ * credit, a big store's own script — and a shop can price in only one, so the
+ * same goods have to be quoted in each. Rates are the user's own: they are
+ * whatever the market is actually trading at, not anything the game reports.
+ */
+export interface Currency {
+  /** Generated when the currency is added; stable for its lifetime. */
+  id: string;
+  name: string;
+  /** Shown after amounts in this currency. Empty when it has no symbol. */
+  symbol: string;
+  /**
+   * What one unit of the base currency is worth here — 4 means everything
+   * costs four times as many of these. The base currency's own rate is 1.
+   */
+  ratePerBase: number;
+}
+
+/**
  * A shelf in the shop: a heading the user invents and drops items under.
  *
  * Referenced by id rather than by name so renaming one is free and never has
@@ -185,6 +207,15 @@ export interface ShopCategory {
   /** Generated when the category is created; stable for its lifetime. */
   id: string;
   name: string;
+  /**
+   * The currency this shelf is priced in, or null to follow whichever currency
+   * is being displayed.
+   *
+   * Set it when a shelf stands for a store of its own: two shops trading in
+   * two currencies then read off one table, each shelf already quoted in the
+   * money that store takes.
+   */
+  currencyId: string | null;
 }
 
 /**
@@ -246,6 +277,12 @@ export interface GameData {
   shopSelling: ShopEntry[];
   /** The shop's own shelves, in display order. Empty until the user makes one. */
   shopCategories: ShopCategory[];
+  /**
+   * Every currency in play, base first. All stored figures — globals, price
+   * overrides, flat additions — are in the base currency; the rest exist only
+   * to display those figures elsewhere.
+   */
+  currencies: Currency[];
 }
 
 /**

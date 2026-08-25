@@ -13,7 +13,8 @@
     type RecipeChoice,
     type TagGap,
   } from '../engine/requirements.ts';
-  import { money, multiplier, recipeLabel } from '../format.ts';
+  import { moneyIn, multiplier, recipeLabel } from '../format.ts';
+  import { convert, toBase } from '../engine/currency.ts';
   import type { Multipliers } from '../engine/types.ts';
   import ModuleChips from './ModuleChips.svelte';
   import CostBreakdown from './CostBreakdown.svelte';
@@ -62,7 +63,15 @@
     return Math.round(fraction * 1e6) / 1e4;
   }
 
-  /** Sets a price on an item that has none, which is the usual fix. */
+  /** Every figure in this panel reads in whichever currency the header selects. */
+  const shown = $derived(app.displayCurrency);
+
+  /**
+   * Sets a price on an item that has none, which is the usual fix.
+   *
+   * Typed in the displayed currency and stored in base, so a price you only
+   * know in one shop's money can be entered without converting it first.
+   */
   function setPrice(name: string, raw: string) {
     const target = app.data.items.find((entry) => entry.name === name);
     if (!target) return;
@@ -72,12 +81,15 @@
       return;
     }
     target.hasOverride = true;
-    target.overrideValue = Number(raw);
+    target.overrideValue = toBase(Number(raw), shown);
   }
 
   function priceOf(name: string): number | '' {
     const target = app.data.items.find((entry) => entry.name === name);
-    return target?.hasOverride && target.overrideValue !== null ? target.overrideValue : '';
+    if (!target?.hasOverride || target.overrideValue === null) return '';
+    const displayed = convert(target.overrideValue, shown);
+    // Rounded so the round trip through a rate doesn't surface as float dust.
+    return displayed === null ? '' : Math.round(displayed * 1e6) / 1e6;
   }
 
   /** Marks a skill as one you have, from right where you noticed you needed it. */
@@ -99,7 +111,7 @@
           onchange={(event) => app.setRecipeActive(option.name, event.currentTarget.checked)}
         />
         {recipeLabel(option.name, option.table)}
-        <span class="chip-cost">{money(breakdown?.costPerUnit)}</span>
+        <span class="chip-cost">{moneyIn(breakdown?.costPerUnit, shown)}</span>
         {#if winner}<span class="chip-win">✓</span>{/if}
       </label>
     {/each}
@@ -123,7 +135,7 @@
       <h2>{item}</h2>
       <p class="cost" class:missing={!requirements.priced}>
         {#if requirements.priced}
-          costs {money(price?.cost)}
+          costs {moneyIn(price?.cost, shown, { symbol: true })}
           {#if price?.fromOverride}
             · fixed price
           {:else if price?.sourceRecipe}
@@ -145,7 +157,8 @@
         <input
           type="number"
           step="any"
-          placeholder={requirements.priced ? money(price?.cost) : 'set a price'}
+          placeholder={requirements.priced ? moneyIn(price?.cost, shown) : 'set a price'}
+          title="Fixed price, in {shown.name}"
           value={priceOf(item)}
           oninput={(event) => setPrice(item, event.currentTarget.value)}
         />
@@ -185,7 +198,7 @@
           >
             {showBreakdown ? '▾' : '▸'} Cost breakdown
           </button>
-          <span class="badge">{money(price.cost)} · via {price.sourceRecipe}</span>
+          <span class="badge">{moneyIn(price.cost, shown)} · via {price.sourceRecipe}</span>
         </h3>
         {#if showBreakdown}
           <p class="note">
@@ -338,7 +351,7 @@
                     </td>
                   {/each}
                   <td class="num dim">
-                    {money(app.solution.economy.skills.get(name)?.laborCostPer1k)}
+                    {moneyIn(app.solution.economy.skills.get(name)?.laborCostPer1k, shown)}
                   </td>
                 </tr>
               {/if}
@@ -387,7 +400,7 @@
                     <input type="number" min="0" step="any" bind:value={table.ppmPerHour} />
                   </td>
                   <td class="num dim">
-                    {money(app.solution.economy.tableCostPerSecond.get(name))}
+                    {moneyIn(app.solution.economy.tableCostPerSecond.get(name), shown)}
                   </td>
                 </tr>
               {/if}

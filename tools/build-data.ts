@@ -27,6 +27,7 @@ import type {
   Skill,
   UpgradeModule,
 } from '../src/lib/engine/types.ts';
+import { defaultCurrencies } from '../src/lib/engine/currency.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..');
@@ -399,6 +400,9 @@ function buildDataset(
     shopSelling: [],
     // Categories are made by hand in the app; a generated dataset has none.
     shopCategories: [],
+    // Exchange rates are a market fact the API knows nothing about, so a
+    // generated dataset ships only the currency everything is costed in.
+    currencies: defaultCurrencies(),
   };
 
   return { data, report };

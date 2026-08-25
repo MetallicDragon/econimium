@@ -1,7 +1,11 @@
 <script lang="ts">
   import { app } from '../state/app.svelte.ts';
-  import { money } from '../format.ts';
+  import { moneyIn } from '../format.ts';
+  import { convert, toBase } from '../engine/currency.ts';
   import CostBreakdown from '../components/CostBreakdown.svelte';
+
+  /** Everything on this page reads in whichever currency the header selects. */
+  const shown = $derived(app.displayCurrency);
 
   type SortKey = 'name' | 'cost';
 
@@ -11,6 +15,17 @@
   let sortAsc = $state(true);
   let onlyUnpriced = $state(false);
   let expanded = $state<string | null>(null);
+
+  /**
+   * A stored override, as the input should show it. Rounded because the round
+   * trip through a rate leaves float dust that would otherwise surface in the
+   * field as 4.999999999999999.
+   */
+  function overrideInDisplay(value: number | null): number | string {
+    if (value === null) return '';
+    const displayed = convert(value, shown);
+    return displayed === null ? '' : Math.round(displayed * 1e6) / 1e6;
+  }
 
   const rows = $derived.by(() => {
     const needle = search.trim().toLowerCase();
@@ -78,11 +93,14 @@
         <button class="sort" onclick={() => toggleSort('name')}>Item{sortMark('name')}</button>
       </th>
       <th class="num">
-        <button class="sort" onclick={() => toggleSort('cost')}>Cost{sortMark('cost')}</button>
+        <!-- Named once in the header beats a symbol on every cell. -->
+        <button class="sort" onclick={() => toggleSort('cost')}>
+          Cost{app.hasAlternateCurrencies ? ` (${shown.name})` : ''}{sortMark('cost')}
+        </button>
       </th>
       <th>Source</th>
       <th>Category</th>
-      <th class="num">Fixed price</th>
+      <th class="num">Fixed price{app.hasAlternateCurrencies ? ` (${shown.name})` : ''}</th>
     </tr>
   </thead>
   <tbody>
@@ -100,7 +118,7 @@
           </button>
         </td>
         <td>{item.name}</td>
-        <td class="num" class:missing={price?.cost === null}>{money(price?.cost)}</td>
+        <td class="num" class:missing={price?.cost === null}>{moneyIn(price?.cost, shown)}</td>
         <td class="dim">
           {#if price?.fromOverride}
             fixed price
@@ -125,14 +143,18 @@
               }
             }}
           />
+          <!-- Typed and read in the displayed currency, stored in base like
+               every other figure — so a fixed price can be set from whichever
+               shop's money you happen to know it in. -->
           <input
             type="number"
             step="any"
             disabled={!item.hasOverride}
-            value={item.overrideValue ?? ''}
+            title="Fixed price, in {shown.name}"
+            value={overrideInDisplay(item.overrideValue)}
             oninput={(event) => {
               const raw = event.currentTarget.value;
-              item.overrideValue = raw === '' ? null : Number(raw);
+              item.overrideValue = raw === '' ? null : toBase(Number(raw), shown);
             }}
           />
         </td>

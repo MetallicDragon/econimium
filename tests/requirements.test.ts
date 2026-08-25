@@ -9,6 +9,7 @@
 import { describe, expect, it } from 'vitest';
 import { solve } from '../src/lib/engine/prices.ts';
 import { collectRequirements } from '../src/lib/engine/requirements.ts';
+import { defaultCurrencies } from '../src/lib/engine/currency.ts';
 import type { GameData, Item, Recipe, Skill } from '../src/lib/engine/types.ts';
 
 function item(name: string, price?: number): Item {
@@ -62,6 +63,7 @@ function baseData(partial: Partial<GameData> = {}): GameData {
     shopSettings: { taxRate: 0, sellMarkup: 0 },
     shopSelling: [],
     shopCategories: [],
+    currencies: defaultCurrencies(),
     ...partial,
   };
 }
