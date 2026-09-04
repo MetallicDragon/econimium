@@ -12,9 +12,14 @@
 import type { GameData } from '../engine/types.ts';
 import lumberRidgeRaw from './generated/lumber-ridge.json';
 import vanillaRaw from './generated/vanilla.json';
+import whiteTigerRaw from './generated/white-tiger.json';
 
-/** The Eco version this project targets. */
-export const TARGET_ECO_VERSION = '0.14.0.3';
+/**
+ * The Eco version this project targets — the one the primary server runs.
+ * Individual datasets carry their own `version`, which is what they were
+ * actually pulled from; this is the bar they are measured against.
+ */
+export const TARGET_ECO_VERSION = '0.14.1.0';
 
 export interface DataContext {
   /** Stable identifier — used in storage keys, so never rename it. */
@@ -38,34 +43,32 @@ export interface DataContext {
 
 export const vanillaData = vanillaRaw as unknown as GameData;
 export const lumberRidgeData = lumberRidgeRaw as unknown as GameData;
+export const whiteTigerData = whiteTigerRaw as unknown as GameData;
 
 export const CONTEXTS: DataContext[] = [
   {
-    id: 'lumber-ridge',
-    name: 'Lumber Ridge',
-    description: 'Modded server — the primary target.',
-    data: lumberRidgeData,
-  },
-  {
     id: 'white-tiger',
     name: 'White Tiger',
-    description: 'Modded server.',
-    data: vanillaData,
-    wip: true,
-    provisional:
-      'Using vanilla recipes as a placeholder — this server’s own recipes have not been pulled yet.',
+    description: 'Official server, lightly modded — the primary target.',
+    data: whiteTigerData,
+  },
+  {
+    id: 'lumber-ridge',
+    name: 'Lumber Ridge',
+    description: 'Modded server — previous target, still on Eco 0.14.0.3.',
+    data: lumberRidgeData,
   },
   {
     id: 'vanilla',
     name: 'Vanilla',
-    description: 'Stock Eco recipes.',
+    description: 'Stock Eco recipes, still on Eco 0.14.0.3.',
     data: vanillaData,
     wip: true,
   },
 ];
 
 /** Opened on a first visit — the server actively being played. */
-export const DEFAULT_CONTEXT_ID = 'lumber-ridge';
+export const DEFAULT_CONTEXT_ID = 'white-tiger';
 
 /**
  * Where settings saved before contexts existed belong. Those were made against

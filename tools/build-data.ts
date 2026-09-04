@@ -42,15 +42,35 @@ interface Server {
   id: string;
   name: string;
   baseUrl: string;
+  /**
+   * The Eco version this server runs, as reported by its `/info` endpoint.
+   * Per-server rather than global: servers update on their own schedules, and
+   * stamping one version across all of them would put a wrong number in the
+   * UI for every server that had moved on.
+   */
+  gameVersion: string;
 }
 
 const SERVERS: Server[] = [
-  { id: 'vanilla', name: 'Vanilla (Sea Otter)', baseUrl: 'https://sea-otter.play.eco' },
-  { id: 'lumber-ridge', name: 'Lumber Ridge', baseUrl: 'http://gs1.play.eco:3051' },
+  {
+    id: 'white-tiger',
+    name: 'White Tiger',
+    baseUrl: 'https://white-tiger.play.eco',
+    gameVersion: '0.14.1.0',
+  },
+  {
+    id: 'vanilla',
+    name: 'Vanilla (Sea Otter)',
+    baseUrl: 'https://sea-otter.play.eco',
+    gameVersion: '0.14.0.3',
+  },
+  {
+    id: 'lumber-ridge',
+    name: 'Lumber Ridge',
+    baseUrl: 'http://gs1.play.eco:3051',
+    gameVersion: '0.14.0.3',
+  },
 ];
-
-/** The Eco version these datasets were pulled for. */
-const GAME_VERSION = '0.14.0.3';
 
 interface ModuleValues {
   resource: number;
@@ -63,9 +83,18 @@ interface ModuleValues {
  * them. Values are fractions saved, so 0.1 is 10% off.
  *
  * Lumber Ridge's mods rebalance the generic upgrades to affect resources only.
+ * White Tiger is an official server but carries some modding of its own, so its
+ * generic upgrade values start from vanilla's and are NOT yet verified against
+ * what that server actually runs. Check them in game before trusting a cost
+ * that leans on modules.
  */
 const MODULE_VALUES: Record<string, Record<'basic' | 'advanced' | 'modern', ModuleValues>> = {
   vanilla: {
+    basic: { resource: 0.1, labor: 0.05, time: 0.25 },
+    advanced: { resource: 0.1, labor: 0.1, time: 0.35 },
+    modern: { resource: 0.15, labor: 0.1, time: 0.5 },
+  },
+  'white-tiger': {
     basic: { resource: 0.1, labor: 0.05, time: 0.25 },
     advanced: { resource: 0.1, labor: 0.1, time: 0.35 },
     modern: { resource: 0.15, labor: 0.1, time: 0.5 },
@@ -372,7 +401,7 @@ function buildDataset(
   if (emptyTags.length) report.push(`  EMPTY TAGS: ${emptyTags.join(', ')}`);
 
   const data: GameData = {
-    version: GAME_VERSION,
+    version: server.gameVersion,
     source: `${server.name} — GoodPrice API`,
     // Everything economic starts at zero. Wages, taxes, markups and pollution
     // pricing vary wildly between servers and often don't exist at all, so a

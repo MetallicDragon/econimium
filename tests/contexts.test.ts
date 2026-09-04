@@ -54,15 +54,15 @@ describe('data contexts', () => {
   });
 
   it('opens on the primary server by default', () => {
-    expect(DEFAULT_CONTEXT_ID).toBe(MODDED);
+    expect(DEFAULT_CONTEXT_ID).toBe(WHITE_TIGER);
     const app = new AppState();
     app.restore();
-    expect(app.contextId).toBe(MODDED);
+    expect(app.contextId).toBe(WHITE_TIGER);
   });
 
   it('marks the contexts that are not yet trusted as WIP', () => {
     const wip = CONTEXTS.filter((context) => context.wip).map((context) => context.id);
-    expect(wip.sort()).toEqual([VANILLA, WHITE_TIGER].sort());
+    expect(wip).toEqual([VANILLA]);
   });
 
   it('keeps skill levels separate across contexts', () => {
@@ -124,21 +124,25 @@ describe('data contexts', () => {
   });
 
   it('restores the context that was last active', () => {
+    // Deliberately not the default context, or reopening on it would prove
+    // nothing about what was remembered.
+    expect(MODDED).not.toBe(DEFAULT_CONTEXT_ID);
+
     const first = new AppState();
     first.restore();
-    first.switchContext(WHITE_TIGER);
+    first.switchContext(MODDED);
     setSkillLevel(first, 'Farming', 4);
     first.save();
 
     const second = new AppState();
     second.restore();
-    expect(second.contextId).toBe(WHITE_TIGER);
+    expect(second.contextId).toBe(MODDED);
     expect(skillLevel(second, 'Farming')).toBe(4);
   });
 
   it('migrates pre-context settings into the context they were made against', () => {
     // Settings saved before contexts existed were built against the ported
-    // spreadsheet, which is White Tiger's data — not the default context.
+    // spreadsheet, which is White Tiger's data.
     expect(LEGACY_CONTEXT_ID).toBe(WHITE_TIGER);
 
     const legacy = new AppState();

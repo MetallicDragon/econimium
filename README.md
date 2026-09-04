@@ -1,7 +1,7 @@
 # Econimium
 
 A crafting cost calculator for [Eco](https://play.eco/), targeting **Eco
-0.14.0.3**, supporting vanilla and modded servers side by side.
+0.14.1.0**, supporting vanilla and modded servers side by side.
 
 Set your skill levels and upgrades, and it works out what everything costs to
 make — following the dependency chain all the way down to raw resources — plus
@@ -41,9 +41,12 @@ the picker in the header; the app reopens whichever you used last.
 
 | Context | Status | Source |
 | --- | --- | --- |
-| Lumber Ridge | Primary target | `gs1.play.eco:3051` — 1542 recipes |
-| White Tiger | WIP | *Placeholder — uses vanilla data until its API is pulled* |
-| Vanilla | WIP | `sea-otter.play.eco` — 1485 recipes |
+| White Tiger | Primary target | `white-tiger.play.eco` — 1601 recipes, Eco 0.14.1.0 |
+| Lumber Ridge | Previous target | `gs1.play.eco:3051` — 1542 recipes, Eco 0.14.0.3 |
+| Vanilla | WIP | `sea-otter.play.eco` — 1485 recipes, Eco 0.14.0.3 |
+
+Each dataset records the Eco version it was pulled from, since servers update on
+their own schedules.
 
 A context without its own data borrows another's and shows a banner saying so,
 so nobody mistakes one server's numbers for another's.
@@ -68,11 +71,12 @@ npm run data -- lumber-ridge     # one server
 npm run data -- --offline        # rebuild from snapshots, no network
 ```
 
-Some hosts sit behind a bot challenge that refuses scripted requests (Sea Otter
-does). The tool detects the HTML challenge page and falls back to the existing
-snapshot rather than overwriting good data with it. To refresh such a server,
-save the three endpoint responses from a browser into `data-snapshots/` as
-`<server-id>-<endpoint>.json` and run with `--offline`.
+Some hosts sit behind a bot challenge that refuses scripted requests. Sea Otter
+does, and White Tiger sits behind Cloudflare on every path, so neither can be
+refreshed by script. The tool detects the HTML challenge page and falls back to
+the existing snapshot rather than overwriting good data with it. To refresh such
+a server, open the three endpoints in a browser and save each response into
+`data-snapshots/` as `<server-id>-<endpoint>.json`, then run with `--offline`.
 
 ## What the API does and doesn't give us
 
@@ -159,7 +163,7 @@ dependency cycle.
 
 **Only enabled recipes count, and the cheapest of them wins.** A product made
 just one way needs no decision, so its recipe is simply available. Where a
-product has competing recipes — 138 of them on Lumber Ridge, up to nine for a
+product has competing recipes — 143 of them on White Tiger, up to nine for a
 single item — those start **disabled**, because pricing an item from a recipe
 you can't craft is worse than showing no price. The Recipes tab lists only those
 choices, grouped by skill with per-skill and bulk toggles. Each shows what it
@@ -182,13 +186,15 @@ resources, labor and craft time independently.
 
 The shipped module values, which differ between servers:
 
-| Module | Vanilla | Lumber Ridge | Power |
+| Module | Vanilla & White Tiger | Lumber Ridge | Power |
 | --- | --- | --- | --- |
 | Basic | −10% res, −5% labor, −25% time | −20% res | — |
 | Advanced | −10% res, −10% labor, −35% time | −15% res | 80W mechanical |
 | Modern | −15% res, −10% labor, −50% time | −15% res | 500W electric |
 
 Lumber Ridge's mods rebalance the generic upgrades to affect resources only.
+White Tiger starts from the vanilla figures, but it carries some modding of its
+own and those values have **not** been verified against it yet.
 
 **Mechanical energy is recorded but not costed.** A fitted module adds its
 electricity to the table's draw, priced through the generator settings, but
@@ -292,10 +298,13 @@ settings between browsers. **Reset** clears only the active context.
 
 - **Production planner** — "I want 20 Steel Bars" → total raw materials and cost
 - **Housing planner** — a port of the `T1/T2 House Plan` sheets
-- **White Tiger's own dataset** — currently borrows vanilla's
 - **Base prices** — the roots need pricing before most of the tree is useful;
   ranking unpriced items by how many recipes depend on them would make that far
   less tedious
+- **Waste byproducts** — Eco 0.14.1.0 added a `Garbages` field to the recipe
+  API, and 1526 of White Tiger's 1601 recipes emit something (Tailings, Slag,
+  Chemical Pollutant and friends). The importer ignores it for now, so waste
+  output is invisible and uncosted
 - **Mechanical energy pricing** — Advanced modules need 80W of it and nothing
   charges for it yet
 - **Specialty module values** — they vary per skill, so they ship empty and the

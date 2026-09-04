@@ -6,5 +6,6 @@ export {
   getContext,
   lumberRidgeData,
   vanillaData,
+  whiteTigerData,
 } from './contexts.ts';
 export type { DataContext } from './contexts.ts';
