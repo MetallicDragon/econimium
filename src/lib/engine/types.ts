@@ -101,6 +101,21 @@ export interface Skill {
   talents: Multipliers;
 }
 
+/**
+ * A talent that unlocks recipes, as opposed to one that makes them cheaper —
+ * those are plain multipliers on `Skill.talents` and `recipeTalents`.
+ */
+export interface UnlockTalent {
+  /** The game's own identifier, e.g. 'BakingUnlockFruitPieTalent'. */
+  id: string;
+  /** Readable name derived from the id, since the API supplies no other. */
+  name: string;
+  /** The skill whose talent tree it sits in, or null if that can't be told. */
+  skill: string | null;
+  /** Whether you have taken it. Recipes needing it are yours only if so. */
+  known: boolean;
+}
+
 export interface CraftingTable {
   name: string;
   /**
@@ -143,6 +158,8 @@ export interface Recipe {
   name: string;
   /** Empty string when the recipe needs no crafting skill (hand-crafted). */
   skill: string;
+  /** Id of the `UnlockTalent` this recipe needs. Absent when it needs none. */
+  requiredTalent?: string;
   /** Empty string when the recipe has no table. */
   table: string;
   /** Calories of labor consumed. */
@@ -262,6 +279,8 @@ export interface GameData {
   /** Every module that can be fitted, with the reductions it grants. */
   modules: UpgradeModule[];
   skills: Skill[];
+  /** Talents that unlock recipes. Empty where the server doesn't report them. */
+  unlockTalents: UnlockTalent[];
   craftingTables: CraftingTable[];
   recipes: Recipe[];
   /**

@@ -25,7 +25,7 @@
  */
 
 import type { Economy } from './economy.ts';
-import { computeEconomy, isRecipeAvailable, multiply } from './economy.ts';
+import { computeEconomy, hasSkillFor, hasTalentFor, isRecipeAvailable, multiply } from './economy.ts';
 import { computeSellPrice } from './shop.ts';
 import type { GameData, Item, Multipliers, Recipe, ShopEntry } from './types.ts';
 import { NO_EFFECT } from './types.ts';
@@ -35,6 +35,7 @@ export type Cost = number | null;
 export type UnpriceableReason =
   | 'no-recipe'
   | 'skill-not-known'
+  | 'talent-not-known'
   | 'missing-input-price'
   | 'cycle'
   | 'unknown-item'
@@ -98,7 +99,7 @@ export interface RecipeBreakdown {
   active: boolean;
   /** Whether you have the skill this recipe needs. */
   skillKnown: boolean;
-  /** Enabled *and* skilled for — only these take part in pricing. */
+  /** Enabled, with the skill and any talent it needs — only these take part in pricing. */
   available: boolean;
   unpriceableReason: UnpriceableReason | null;
 }
@@ -222,7 +223,7 @@ export function solve(data: GameData): Solution {
   // Only recipes you could actually run take part in the solve. Everything else
   // is still costed below for display — "what this would cost if you had it" is
   // exactly what you want to see before deciding to learn a skill.
-  const available = recipes.map((recipe) => isRecipeAvailable(recipe, economy.knownSkills));
+  const available = recipes.map((recipe) => isRecipeAvailable(recipe, economy));
 
   // ---- Per-recipe static facts ---------------------------------------------
   // Everything here depends only on settings, not on any item's price, so it is
@@ -504,7 +505,7 @@ export function solve(data: GameData): Solution {
       netCost,
       costPerUnit,
       active: recipe.active,
-      skillKnown: recipe.skill === '' || economy.knownSkills.has(recipe.skill),
+      skillKnown: hasSkillFor(recipe, economy),
       available: available[i]!,
       unpriceableReason: reason,
     });
@@ -543,14 +544,15 @@ export function solve(data: GameData): Solution {
       }
     } else {
       // Nothing you can run makes it. Distinguish "the game has no recipe for
-      // this" from "the game does, but you don't have the skill" — the second
-      // means you'd buy it, which is a different thing to tell the user.
-      const blocked = anyProducerOf.get(item.name) ?? [];
-      const anySkilled = blocked.some((index) => {
-        const { skill } = recipes[index]!;
-        return skill === '' || economy.knownSkills.has(skill);
-      });
-      reason = blocked.length > 0 && !anySkilled ? 'skill-not-known' : 'no-recipe';
+      // this" from "the game does, but you lack the skill or talent" — those
+      // mean you'd buy it, which is a different thing to tell the user.
+      const blocked = (anyProducerOf.get(item.name) ?? []).map((index) => recipes[index]!);
+      const skilled = blocked.filter((recipe) => hasSkillFor(recipe, economy));
+      if (blocked.length === 0) reason = 'no-recipe';
+      else if (skilled.length === 0) reason = 'skill-not-known';
+      else if (skilled.every((recipe) => !hasTalentFor(recipe, economy))) {
+        reason = 'talent-not-known';
+      } else reason = 'no-recipe';
     }
     prices.set(item.name, {
       item: item.name,

@@ -8,14 +8,14 @@
  * merely relevant.
  *
  * The walk stops wherever the cost stops depending on what's below: at an item
- * priced by hand, at an item you have no skill to make, and at a product whose
+ * priced by hand, at an item you lack the skill or talent to make, and at a product whose
  * recipe you haven't picked yet. In the first two cases the price is simply
  * what you'd pay. In the third, which alternatives a *different* recipe would
  * have needed is a question you can't answer until you've chosen — so asking it
  * early would bury one real decision under a tree of hypothetical ones.
  */
 
-import { isRecipeAvailable } from './economy.ts';
+import { hasLearned, hasSkillFor, isRecipeAvailable } from './economy.ts';
 import type { Solution } from './prices.ts';
 import type { GameData, Recipe } from './types.ts';
 
@@ -37,11 +37,14 @@ export interface PriceGap {
   /**
    * `no-recipe` — nothing in the game makes it, so it's a raw material.
    * `unknown-skill` — it is craftable, but not by you, so you'd buy it.
+   * `unknown-talent` — you have the skill, but not the talent that unlocks it.
    * `set` — you've already given it a price, which is what stops the walk.
    */
-  reason: 'no-recipe' | 'unknown-skill' | 'set';
-  /** For `unknown-skill`, the skills that would let you make it instead. */
+  reason: 'no-recipe' | 'unknown-skill' | 'unknown-talent' | 'set';
+  /** Skills you lack that would let you make it instead. */
   skills: string[];
+  /** Ids of talents you lack, on recipes you already have the skill for. */
+  talents: string[];
 }
 
 export interface ItemRequirements {
@@ -73,6 +76,8 @@ export interface ItemRequirements {
   /** Recipe choices on ingredients further down the chain. */
   choices: RecipeChoice[];
   skills: string[];
+  /** Ids of the unlocking talents the chain relies on. */
+  talents: string[];
   tables: string[];
 }
 
@@ -82,9 +87,9 @@ export function collectRequirements(
   item: string,
 ): ItemRequirements {
   const itemsByName = new Map(data.items.map((i) => [i.name, i]));
-  const { knownSkills } = solution.economy;
+  const { economy } = solution;
 
-  /** Recipes you have the skill for, and every recipe, kept apart. */
+  /** Recipes you've learned enough to use, and every recipe, kept apart. */
   const producersOf = new Map<string, Recipe[]>();
   const anyProducerOf = new Map<string, Recipe[]>();
   for (const recipe of data.recipes) {
@@ -94,7 +99,7 @@ export function collectRequirements(
     push(anyProducerOf, primary.item, recipe);
     // `active` is deliberately not checked here — which recipe is enabled is a
     // choice the panel offers, so an unchosen product must still be reachable.
-    if (recipe.skill === '' || knownSkills.has(recipe.skill)) {
+    if (hasLearned(recipe, economy)) {
       push(producersOf, primary.item, recipe);
     }
   }
@@ -105,6 +110,7 @@ export function collectRequirements(
   const unpricedTags = new Map<string, TagGap>();
   const choices = new Map<string, RecipeChoice>();
   const skills = new Set<string>();
+  const talents = new Set<string>();
   const tables = new Set<string>();
   const visited = new Set<string>();
 
@@ -116,7 +122,7 @@ export function collectRequirements(
     // A hand-set price ends the chain: nothing below it affects the cost. It's
     // still worth reporting, since it's a number you chose and may want back.
     if (definition?.hasOverride && definition.overrideValue !== null) {
-      if (name !== item) pricedInputs.set(name, { item: name, reason: 'set', skills: [] });
+      if (name !== item) pricedInputs.set(name, { item: name, reason: 'set', skills: [], talents: [] });
       return;
     }
 
@@ -126,15 +132,25 @@ export function collectRequirements(
       // Either nothing makes it, or nothing *you* can make does. Both leave the
       // price to you; the difference is only in how it's explained.
       const blocked = anyProducerOf.get(name) ?? [];
+      // A missing skill is reported before the talent behind it: you can't take
+      // a talent in a skill you don't have.
+      const unskilled = blocked.filter((recipe) => !hasSkillFor(recipe, economy));
+      const untalented = blocked.filter((recipe) => hasSkillFor(recipe, economy));
       unpricedItems.set(name, {
         item: name,
-        reason: blocked.length > 0 ? 'unknown-skill' : 'no-recipe',
-        skills: [...new Set(blocked.map((recipe) => recipe.skill).filter(Boolean))].sort(),
+        reason:
+          untalented.length > 0
+            ? 'unknown-talent'
+            : unskilled.length > 0
+              ? 'unknown-skill'
+              : 'no-recipe',
+        skills: [...new Set(unskilled.map((recipe) => recipe.skill))].sort(),
+        talents: [...new Set(untalented.map((recipe) => recipe.requiredTalent!))].sort(),
       });
       return;
     }
 
-    const enabled = producers.filter((recipe) => isRecipeAvailable(recipe, knownSkills));
+    const enabled = producers.filter((recipe) => isRecipeAvailable(recipe, economy));
 
     // Worth showing when there's genuinely something to pick: several ways to
     // make it, or nothing picked at all. A lone enabled recipe is no decision.
@@ -156,6 +172,7 @@ export function collectRequirements(
     // that only has an answer once one of them is picked.
     for (const recipe of enabled) {
       if (recipe.skill) skills.add(recipe.skill);
+      if (recipe.requiredTalent) talents.add(recipe.requiredTalent);
       if (recipe.table) tables.add(recipe.table);
 
       for (const input of recipe.inputs) {
@@ -199,6 +216,7 @@ export function collectRequirements(
     ownChoice,
     choices: ingredientChoices,
     skills: [...skills].sort(),
+    talents: [...talents].sort(),
     tables: [...tables].sort(),
   };
 }

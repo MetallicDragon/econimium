@@ -42,7 +42,7 @@ the picker in the header; the app reopens whichever you used last.
 | Context | Status | Source |
 | --- | --- | --- |
 | White Tiger | Primary target | `white-tiger.play.eco` — 1601 recipes, Eco 0.14.1.0 |
-| Lumber Ridge | Previous target | `gs1.play.eco:3051` — 1542 recipes, Eco 0.14.0.3 |
+| Lumber Ridge | Previous target | `gs1-ws.play.eco` — 1577 recipes, Eco 0.14.3.3 |
 | Vanilla | WIP | `sea-otter.play.eco` — 1485 recipes, Eco 0.14.0.3 |
 
 Each dataset records the Eco version it was pulled from, since servers update on
@@ -72,8 +72,8 @@ npm run data -- --offline        # rebuild from snapshots, no network
 ```
 
 Some hosts sit behind a bot challenge that refuses scripted requests. Sea Otter
-does, and White Tiger sits behind Cloudflare on every path, so neither can be
-refreshed by script. The tool detects the HTML challenge page and falls back to
+does, and White Tiger and Lumber Ridge sit behind Cloudflare on every path, so
+none of them can be refreshed by script. The tool detects the HTML challenge page and falls back to
 the existing snapshot rather than overwriting good data with it. To refresh such
 a server, open the three endpoints in a browser and save each response into
 `data-snapshots/` as `<server-id>-<endpoint>.json`, then run with `--offline`.
@@ -82,7 +82,7 @@ a server, open the three endpoints in a browser and save each response into
 
 The API supplies recipes, ingredients, products, labor, craft time, skills and
 tags. It supplies **no prices, no crafting-table figures, no module effects and
-no talents**. Everything below is therefore yours to enter, and everything
+no talent effects**. Everything below is therefore yours to enter, and everything
 starts at zero or no-effect — inventing plausible numbers would quietly corrupt
 every cost that depends on them.
 
@@ -96,7 +96,10 @@ every cost that depends on them.
   onto each table that has them fitted. **Specialty modules vary per skill and
   ship empty**; fit one without entering its bonuses and the app warns you,
   since it would otherwise look upgraded while costing as though it were bare.
-- **Talents** are entered as percentages: per skill under Settings, or per
+- **Recipe-unlocking talents** come from the API and are ticked under Settings.
+  Their names are derived from internal ids, since it supplies no display names;
+  servers older than 0.14.1.0 (Vanilla's snapshot) don't report them at all.
+- **Cost-reducing talents** are entered as percentages: per skill under Settings, or per
   recipe in that recipe's breakdown under Items.
 - **Crafting table power and pollution** start at zero, so tables add no
   running cost until filled in.
@@ -170,6 +173,9 @@ choices, grouped by skill with per-skill and bulk toggles. Each shows what it
 *would* cost whether enabled or not, so you can compare before committing, and
 the winning one is badged. A product with none of its recipes ticked stays
 unpriced, along with anything made from it; the footer counts those.
+
+A recipe also needs its skill and, for some, an unlocking talent. Until you mark
+both as yours it stays out of pricing, and the item is something you'd buy.
 
 
 **Modules add up; talents multiply.** Eco 0.14 lets a table hold several

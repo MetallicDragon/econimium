@@ -205,6 +205,64 @@ describe('data contexts', () => {
     expect(reloaded.data.shopSelling.find((e) => e.item === names[0])?.individualMarkup).toBe(0.4);
   });
 
+  it('leaves on a sole recipe that a dataset refresh added after the save', () => {
+    const app = new AppState();
+    app.restore();
+    const sole = app.data.recipes.find((recipe) => recipe.active)!.name;
+    const choice = app.data.recipes.find((recipe) => !recipe.active)!.name;
+    app.save();
+
+    // A save made before `sole` existed simply doesn't mention it.
+    const key = storageKeyFor(app.contextId);
+    const patch = JSON.parse(store.get(key)!);
+    patch.enabledRecipes = patch.enabledRecipes.filter((name: string) => name !== sole);
+    store.set(key, JSON.stringify(patch));
+
+    const reloaded = new AppState();
+    reloaded.restore();
+    const active = (name: string) => reloaded.data.recipes.find((r) => r.name === name)!.active;
+    expect(active(sole)).toBe(true);
+    expect(active(choice)).toBe(false);
+  });
+
+  it('remembers unlocking talents across a reload', () => {
+    const app = new AppState();
+    app.restore();
+    const [first, second] = app.data.unlockTalents;
+    app.setTalentKnown(first!.id, true);
+    app.save();
+
+    const reloaded = new AppState();
+    reloaded.restore();
+    expect(reloaded.unlockTalentsById.get(first!.id)!.known).toBe(true);
+    expect(reloaded.unlockTalentsById.get(second!.id)!.known).toBe(false);
+  });
+
+  it('infers talents from recipes ticked before talents were tracked', () => {
+    const app = new AppState();
+    app.restore();
+    const ticked = app.data.recipes.find((r) => r.requiredTalent && !r.active)!;
+    // Enabled only because it is the sole recipe, so it says nothing.
+    const sole = app.data.recipes.find(
+      (r) =>
+        r.active &&
+        r.requiredTalent &&
+        r.requiredTalent !== ticked.requiredTalent,
+    )!;
+    app.setRecipeActive(ticked.name, true);
+    app.save();
+
+    const key = storageKeyFor(app.contextId);
+    const patch = JSON.parse(store.get(key)!);
+    delete patch.knownTalents;
+    store.set(key, JSON.stringify(patch));
+
+    const reloaded = new AppState();
+    reloaded.restore();
+    expect(reloaded.unlockTalentsById.get(ticked.requiredTalent!)!.known).toBe(true);
+    expect(reloaded.unlockTalentsById.get(sole.requiredTalent!)!.known).toBe(false);
+  });
+
   it('refuses to stock an unknown or duplicate item', () => {
     const app = new AppState();
     app.restore();

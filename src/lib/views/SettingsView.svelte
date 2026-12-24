@@ -41,6 +41,7 @@
   let tableFilter = $state('');
   let moduleFilter = $state('');
   let skillFilter = $state('');
+  let talentFilter = $state('');
   let newCurrency = $state('');
 
   const currencies = $derived(app.currencies);
@@ -57,6 +58,28 @@
     const needle = skillFilter.trim().toLowerCase();
     if (!needle) return app.data.skills;
     return app.data.skills.filter((s) => s.name.toLowerCase().includes(needle));
+  });
+
+  /** What each unlocking talent opens up — clearer than its derived name. */
+  const recipesByTalent = $derived.by(() => {
+    const byTalent = new Map<string, string[]>();
+    for (const recipe of app.data.recipes) {
+      if (!recipe.requiredTalent) continue;
+      const names = byTalent.get(recipe.requiredTalent) ?? [];
+      names.push(recipe.name);
+      byTalent.set(recipe.requiredTalent, names);
+    }
+    return byTalent;
+  });
+
+  const visibleTalents = $derived.by(() => {
+    const needle = talentFilter.trim().toLowerCase();
+    if (!needle) return app.data.unlockTalents;
+    return app.data.unlockTalents.filter((talent) =>
+      [talent.name, talent.skill ?? '', ...(recipesByTalent.get(talent.id) ?? [])].some((text) =>
+        text.toLowerCase().includes(needle),
+      ),
+    );
   });
 
   const visibleTables = $derived.by(() => {
@@ -419,6 +442,49 @@
   </table>
 </section>
 
+{#if app.data.unlockTalents.length > 0}
+  <section>
+    <h2>Recipe-unlocking talents</h2>
+    <p class="hint">
+      Some recipes need a talent as well as a skill. <strong>Tick the ones you've taken</strong>;
+      until you do, their recipes are left out of pricing. Names here are worked out from the game's
+      internal ids and may not match what you see in game, so go by the recipes each one unlocks.
+    </p>
+    <input
+      class="filter"
+      type="search"
+      placeholder="Filter talents or recipes…"
+      bind:value={talentFilter}
+    />
+    <table class="skills">
+      <thead>
+        <tr>
+          <th class="tick" title="Whether you have taken this talent">Have it</th>
+          <th>Skill</th>
+          <th>Talent</th>
+          <th>Unlocks</th>
+        </tr>
+      </thead>
+      <tbody>
+        {#each visibleTalents as talent (talent.id)}
+          <tr class:unknown={!talent.known}>
+            <td class="tick">
+              <input
+                type="checkbox"
+                bind:checked={talent.known}
+                aria-label="I have the {talent.name} talent"
+              />
+            </td>
+            <td>{talent.skill ?? '—'}</td>
+            <td title={talent.id}>{talent.name}</td>
+            <td>{(recipesByTalent.get(talent.id) ?? []).join(', ')}</td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  </section>
+{/if}
+
 <!-- Tax and markup live on the Shop tab, next to the prices they affect. -->
 
 <style>
@@ -488,7 +554,7 @@
     width: auto;
   }
 
-  /* Skills you don't have contribute nothing, so they recede. */
+  /* Skills and talents you don't have contribute nothing, so they recede. */
   tr.unknown td:not(.tick) {
     opacity: 0.45;
   }

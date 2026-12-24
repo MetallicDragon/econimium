@@ -45,6 +45,7 @@ function baseData(partial: Partial<GameData> = {}): GameData {
     },
     modules: [],
     skills: [],
+    unlockTalents: [],
     craftingTables: [],
     recipes: [],
     recipeTalents: {},

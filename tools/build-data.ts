@@ -25,6 +25,7 @@ import type {
   RecipeInput,
   RecipeProduct,
   Skill,
+  UnlockTalent,
   UpgradeModule,
 } from '../src/lib/engine/types.ts';
 import { defaultCurrencies } from '../src/lib/engine/currency.ts';
@@ -67,8 +68,8 @@ const SERVERS: Server[] = [
   {
     id: 'lumber-ridge',
     name: 'Lumber Ridge',
-    baseUrl: 'http://gs1.play.eco:3051',
-    gameVersion: '0.14.0.3',
+    baseUrl: 'https://gs1-ws.play.eco',
+    gameVersion: '0.14.3.3',
   },
 ];
 
@@ -136,6 +137,8 @@ interface ApiProduct {
 interface ApiVariant {
   Key: string;
   Name: string;
+  /** Absent before Eco 0.14.1.0; null when the recipe needs no talent. */
+  RequiredTalentName?: string | null;
   Ingredients: ApiIngredient[];
   Products: ApiProduct[];
 }
@@ -201,6 +204,28 @@ async function loadEndpoint(
   return JSON.parse(text);
 }
 
+/**
+ * Turns a talent's identifier into something readable.
+ *
+ * The API gives only the identifier, e.g. `BakingUnlockFruitPieTalent`: the
+ * skill it belongs to, then what it does. Longest skill first, so that
+ * `AdvancedBaking…` isn't mistaken for anything shorter.
+ */
+function describeTalent(id: string, skillNames: Iterable<string>): UnlockTalent {
+  const skill =
+    [...skillNames]
+      .sort((a, b) => b.length - a.length)
+      .find((name) => id.startsWith(name.replaceAll(' ', ''))) ?? null;
+  const name = id
+    .slice(skill ? skill.replaceAll(' ', '').length : 0)
+    .replace(/Talent$/, '')
+    .replace(/^Unlock(?=[A-Z])/, '')
+    .replace(/Recipe$/, '')
+    .replace(/SpecialtySpecialty$/, 'Specialty')
+    .replace(/([a-z0-9])(?=[A-Z])/g, '$1 ');
+  return { id, name: name || id, skill, known: false };
+}
+
 /** Splits a recipe's outputs into the primary product and its byproducts. */
 function orderProducts(variant: ApiVariant, recipe: ApiRecipe): RecipeProduct[] {
   const products: RecipeProduct[] = variant.Products.map((p) => ({
@@ -233,6 +258,7 @@ function buildDataset(
   // ---- Recipes: one variant becomes one recipe -----------------------------
   const recipes: Recipe[] = [];
   const skillNames = new Set<string>();
+  const talentIds = new Set<string>();
   const tableNames = new Map<string, boolean>();
   let multiVariant = 0;
   let withByproducts = 0;
@@ -250,6 +276,9 @@ function buildDataset(
       if (products.length === 0) continue;
       if (products.length > 1) withByproducts++;
 
+      const requiredTalent = variant.RequiredTalentName || undefined;
+      if (requiredTalent) talentIds.add(requiredTalent);
+
       const inputs: RecipeInput[] = variant.Ingredients.map((ingredient) => ({
         item: ingredient.IsSpecificItem ? ingredient.Name : ingredient.Tag,
         amount: ingredient.Ammount,
@@ -262,6 +291,7 @@ function buildDataset(
         // there is more than one, keeping recipe names unique.
         name: apiRecipe.Variants.length > 1 ? `${apiRecipe.Key}: ${variant.Name}` : apiRecipe.Key,
         skill: craftSkill?.Skill ?? '',
+        ...(requiredTalent ? { requiredTalent } : {}),
         table: apiRecipe.CraftingTable ?? '',
         labor: apiRecipe.BaseLaborCost,
         timeSeconds: apiRecipe.BaseCraftTime,
@@ -301,6 +331,12 @@ function buildDataset(
     level: 0,
     talents: { resource: 1, labor: 1, time: 1 },
   }));
+
+  // ---- Unlocking talents ---------------------------------------------------
+  // Likewise all untaken to begin with.
+  const unlockTalents: UnlockTalent[] = [...talentIds]
+    .map((id) => describeTalent(id, skillNames))
+    .sort((a, b) => (a.skill ?? '').localeCompare(b.skill ?? '') || a.name.localeCompare(b.name));
 
   // ---- Modules -------------------------------------------------------------
   // A table can hold one of each kind at once. The API exposes none of their
@@ -394,6 +430,9 @@ function buildDataset(
     `  needing a choice ${contestedRecipes} across ${contestedProducts} products (start disabled)`,
   );
   report.push(`skills            ${skills.length}`);
+  report.push(
+    `unlock talents    ${unlockTalents.length} (gating ${recipes.filter((r) => r.requiredTalent).length} recipes)`,
+  );
   report.push(`crafting tables   ${craftingTables.length}`);
   report.push(`items             ${items.length} (${missing.length} added from recipe references)`);
   report.push(`tags              ${Object.keys(tags).length} (${usedTags.size} used as ingredients)`);
@@ -420,6 +459,7 @@ function buildDataset(
     },
     modules,
     skills,
+    unlockTalents,
     craftingTables,
     recipes,
     recipeTalents: {},

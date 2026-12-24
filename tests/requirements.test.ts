@@ -55,6 +55,7 @@ function baseData(partial: Partial<GameData> = {}): GameData {
     },
     modules: [],
     skills: [],
+    unlockTalents: [],
     craftingTables: [],
     recipes: [],
     recipeTalents: {},
@@ -67,6 +68,57 @@ function baseData(partial: Partial<GameData> = {}): GameData {
     ...partial,
   };
 }
+
+describe('recipes that need a talent', () => {
+  const TALENT = 'SmithingShortcutTalent';
+  const data = (known: boolean, skilled = true) =>
+    baseData({
+      items: [item('Ore', 3), item('Bar'), item('Widget')],
+      skills: [skill('Smithing', skilled)],
+      unlockTalents: [{ id: TALENT, name: 'Shortcut', skill: 'Smithing', known }],
+      recipes: [
+        recipe({
+          name: 'Smelt',
+          skill: 'Smithing',
+          requiredTalent: TALENT,
+          products: [{ item: 'Bar', amount: 1 }],
+          inputs: [{ item: 'Ore', amount: 1, isStatic: false, isTag: false }],
+        }),
+        recipe({
+          name: 'Widget',
+          products: [{ item: 'Widget', amount: 1 }],
+          inputs: [{ item: 'Bar', amount: 2, isStatic: false, isTag: false }],
+        }),
+      ],
+    });
+
+  it('prices from the recipe, and reports the talent, once you have it', () => {
+    const d = data(true);
+    const solution = solve(d);
+    expect(solution.prices.get('Widget')?.cost).toBe(6);
+    expect(collectRequirements(d, solution, 'Widget').talents).toEqual([TALENT]);
+  });
+
+  it('leaves the item to be bought, naming the talent, until then', () => {
+    const d = data(false);
+    const solution = solve(d);
+    expect(solution.prices.get('Bar')?.unpriceableReason).toBe('talent-not-known');
+    // Still costed for comparison, as with a skill you lack.
+    expect(solution.recipes.get('Smelt')?.costPerUnit).toBe(3);
+    expect(collectRequirements(d, solution, 'Widget').unpricedItems).toEqual([
+      { item: 'Bar', reason: 'unknown-talent', skills: [], talents: [TALENT] },
+    ]);
+  });
+
+  it('asks for the skill first when both are missing', () => {
+    const d = data(false, false);
+    const solution = solve(d);
+    expect(solution.prices.get('Bar')?.unpriceableReason).toBe('skill-not-known');
+    expect(collectRequirements(d, solution, 'Widget').unpricedItems).toEqual([
+      { item: 'Bar', reason: 'unknown-skill', skills: ['Smithing'], talents: [] },
+    ]);
+  });
+});
 
 /** Ore -> Bar -> Widget, each step at its own table and skill. */
 function chain(overrides: Partial<GameData> = {}) {
@@ -108,7 +160,7 @@ describe('item requirements', () => {
     const requirements = requirementsFor(chain(), 'Widget');
     expect(requirements.priced).toBe(false);
     expect(requirements.unpricedItems).toEqual([
-      { item: 'Ore', reason: 'no-recipe', skills: [] },
+      { item: 'Ore', reason: 'no-recipe', skills: [], talents: [] },
     ]);
   });
 
@@ -148,7 +200,7 @@ describe('item requirements', () => {
 
     const requirements = requirementsFor(data, 'Widget');
     expect(requirements.unpricedItems).toEqual([
-      { item: 'Bar', reason: 'unknown-skill', skills: ['Mining'] },
+      { item: 'Bar', reason: 'unknown-skill', skills: ['Mining'], talents: [] },
     ]);
     // Ore is below Bar, and Bar is now bought, so Ore is beside the point.
     expect(gaps(data, 'Widget')).not.toContain('Ore');
@@ -312,7 +364,7 @@ describe('item requirements', () => {
       const after = requirementsFor(data, 'Widget');
 
       expect(after.unpricedItems).toEqual([]);
-      expect(after.priceInputs).toEqual([{ item: 'Ore', reason: 'set', skills: [] }]);
+      expect(after.priceInputs).toEqual([{ item: 'Ore', reason: 'set', skills: [], talents: [] }]);
     });
 
     it('lists an item priced part-way down, which is where the walk stops', () => {

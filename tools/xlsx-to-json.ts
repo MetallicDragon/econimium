@@ -418,6 +418,7 @@ async function main(): Promise<void> {
     // The 11.1 discount is carried per recipe, so no modules are defined here.
     modules: [],
     skills,
+    unlockTalents: [],
     craftingTables,
     recipes,
     recipeTalents,

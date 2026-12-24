@@ -122,7 +122,8 @@
 <p class="hint">
   This is a second gate on top of your skills: a recipe counts only if you have the skill
   <em>and</em> have ticked it here. Skills you haven't marked as yours on the Settings tab are
-  flagged below, and nothing in them is used for pricing.
+  flagged below, and nothing in them is used for pricing. Recipes that also need a talent say so,
+  and wait until you mark that talent as yours.
 </p>
 
 {#if groups.length === 0}
@@ -185,7 +186,10 @@
             {@const winner = product
               ? app.solution.prices.get(product.item)?.sourceRecipe === recipe.name
               : false}
-            <tr class:off={!recipe.active}>
+            {@const talent = recipe.requiredTalent
+              ? app.unlockTalentsById.get(recipe.requiredTalent)
+              : undefined}
+            <tr class:off={!recipe.active || (talent && !talent.known)}>
               <td class="tick">
                 <input
                   type="checkbox"
@@ -207,7 +211,22 @@
               </td>
               <!-- Named with its table: competing recipes are often told apart
                    only by where they're made. -->
-              <td>{recipeLabel(recipe.name, recipe.table)}</td>
+              <td>
+                {recipeLabel(recipe.name, recipe.table)}
+                {#if talent}
+                  <button
+                    class="badge talent"
+                    class:dont-have={!talent.known}
+                    aria-pressed={talent.known}
+                    title={talent.known
+                      ? `You have the ${talent.name} talent. Click if you don't.`
+                      : `Not used for pricing until you have the ${talent.name} talent. Click if you do.`}
+                    onclick={() => app.setTalentKnown(talent.id, !talent.known)}
+                  >
+                    {talent.known ? 'talent' : 'needs talent'}: {talent.name}
+                  </button>
+                {/if}
+              </td>
               <td class="num" class:missing={breakdown?.costPerUnit === null}>
                 {moneyIn(breakdown?.costPerUnit, shown)}
               </td>
@@ -375,6 +394,16 @@
     border-color: var(--warn);
     color: var(--warn);
     margin-left: 0;
+  }
+
+  .badge.talent {
+    background: none;
+    color: var(--text-dim);
+    margin-left: 0.3rem;
+  }
+
+  .badge.talent.dont-have {
+    color: var(--warn);
   }
 
   .makes {

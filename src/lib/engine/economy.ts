@@ -38,25 +38,45 @@ export interface Economy {
   skills: Map<string, SkillEconomics>;
   /** Skills you have, so the recipes needing them are yours to use. */
   knownSkills: Set<string>;
+  /** Ids of the recipe-unlocking talents you have. */
+  knownTalents: Set<string>;
   /** Running cost per second, by crafting table name. */
   tableCostPerSecond: Map<string, number>;
   /** Combined effect of the modules fitted to each table. */
   tableModules: Map<string, Multipliers>;
 }
 
+/** The parts of the economy that say what you've learned. */
+export type Learned = Pick<Economy, 'knownSkills' | 'knownTalents'>;
+
+/** Whether you have the skill a recipe needs. Hand-crafting needs none. */
+export function hasSkillFor(recipe: Recipe, learned: Pick<Learned, 'knownSkills'>): boolean {
+  return recipe.skill === '' || learned.knownSkills.has(recipe.skill);
+}
+
+/** Whether you have the talent a recipe needs. Most need none. */
+export function hasTalentFor(recipe: Recipe, learned: Pick<Learned, 'knownTalents'>): boolean {
+  return !recipe.requiredTalent || learned.knownTalents.has(recipe.requiredTalent);
+}
+
+/** Whether you've learned everything a recipe needs, chosen or not. */
+export function hasLearned(recipe: Recipe, learned: Learned): boolean {
+  return hasSkillFor(recipe, learned) && hasTalentFor(recipe, learned);
+}
+
 /**
  * Whether a recipe is one you could actually run.
  *
- * Two independent gates: you must have the skill at all, and — where a product
- * can be made several ways — you must have unlocked this particular recipe. A
- * recipe needing no skill is always yours; hand-crafting needs no training.
+ * Independent gates: you must have the skill, and the talent if it needs one,
+ * and — where a product can be made several ways — you must have chosen this
+ * particular recipe.
  *
  * Anything that fails this is left out of pricing entirely, which is the point:
  * if you can't make an item, its cost to you is whatever you pay for it, not
  * what its ingredients would have come to.
  */
-export function isRecipeAvailable(recipe: Recipe, knownSkills: ReadonlySet<string>): boolean {
-  return recipe.active && (recipe.skill === '' || knownSkills.has(recipe.skill));
+export function isRecipeAvailable(recipe: Recipe, learned: Learned): boolean {
+  return recipe.active && hasLearned(recipe, learned);
 }
 
 /** Reductions can't take a cost below zero however many modules are stacked. */
@@ -217,6 +237,10 @@ export function computeEconomy(data: GameData): Economy {
     skills.set(skill.name, computeSkillEconomics(skill, globals));
     if (skill.known) knownSkills.add(skill.name);
   }
+  const knownTalents = new Set<string>();
+  for (const talent of data.unlockTalents ?? []) {
+    if (talent.known) knownTalents.add(talent.id);
+  }
 
   const catalogue = new Map((data.modules ?? []).map((module) => [module.id, module]));
   const tableCosts = new Map<string, number>();
@@ -238,6 +262,7 @@ export function computeEconomy(data: GameData): Economy {
     electricCostPerWatt,
     skills,
     knownSkills,
+    knownTalents,
     tableCostPerSecond: tableCosts,
     tableModules,
   };

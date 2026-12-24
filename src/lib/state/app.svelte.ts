@@ -27,7 +27,7 @@ import {
   findCurrency,
   toBase,
 } from '../engine/currency.ts';
-import { findUnconfiguredModules } from '../engine/economy.ts';
+import { findUnconfiguredModules, hasLearned } from '../engine/economy.ts';
 import { solve, type Solution } from '../engine/prices.ts';
 import { computeSellPrice, type ShopPrice } from '../engine/shop.ts';
 import type {
@@ -127,6 +127,8 @@ interface SavedPatch {
    * recipes default to off and only a fraction are ever turned on.
    */
   enabledRecipes: string[];
+  /** Ids of the recipe-unlocking talents you have. Absent in older patches. */
+  knownTalents?: string[];
   recipeTalents: Record<string, Multipliers>;
   itemOverrides: Record<string, { hasOverride: boolean; overrideValue: number | null }>;
   /** An array, not a map: the shop's display order is user-set and must survive. */
@@ -184,6 +186,11 @@ export class AppState {
 
   /** Skills you've said you have. Recipes needing anything else aren't costed. */
   knownSkills = $derived(this.solution.economy.knownSkills);
+
+  /** Recipe-unlocking talents by id, for naming them wherever one comes up. */
+  unlockTalentsById = $derived(
+    new Map((this.data.unlockTalents ?? []).map((talent) => [talent.id, talent])),
+  );
 
   knownSkillCount = $derived(this.knownSkills.size);
 
@@ -285,7 +292,7 @@ export class AppState {
   /**
    * Contested products you could make but haven't chosen a recipe for.
    *
-   * Products whose recipes all need skills you don't have are left out: you
+   * Products whose recipes all need skills or talents you don't have are left out: you
    * aren't making those however you decide, so nagging about them would bury
    * the decisions that actually matter.
    */
@@ -295,7 +302,7 @@ export class AppState {
     for (const recipe of this.data.recipes) {
       const primary = recipe.products[0];
       if (!primary) continue;
-      if (recipe.skill !== '' && !this.knownSkills.has(recipe.skill)) continue;
+      if (!hasLearned(recipe, this.solution.economy)) continue;
       reachable.add(primary.item);
       if (recipe.active) decided.add(primary.item);
     }
@@ -321,6 +328,12 @@ export class AppState {
   setRecipeActive(name: string, active: boolean): void {
     const recipe = this.data.recipes.find((r) => r.name === name);
     if (recipe) recipe.active = active;
+  }
+
+  /** Marks a recipe-unlocking talent as taken or not. */
+  setTalentKnown(id: string, known: boolean): void {
+    const talent = this.data.unlockTalents.find((t) => t.id === id);
+    if (talent) talent.known = known;
   }
 
   /** Bulk toggle, used by the per-skill and global controls. */
@@ -592,6 +605,7 @@ export class AppState {
       modules,
       craftingTables,
       enabledRecipes: this.data.recipes.filter((r) => r.active).map((r) => r.name),
+      knownTalents: this.data.unlockTalents.filter((t) => t.known).map((t) => t.id),
       recipeTalents: structuredClone($state.snapshot(this.data.recipeTalents)),
       itemOverrides,
       shopEntries,
@@ -644,11 +658,28 @@ export class AppState {
       table.ppmPerHour = saved.ppmPerHour;
     }
 
+    // A patch from before talents were tracked says nothing about them, but does
+    // say which competing recipes were unlocked. Ticking one that needs a talent
+    // implies having it; assuming otherwise would silently drop its prices.
+    // Must run before `active` is restored, while it still marks what was a choice.
+    const chosen = new Set(patch.enabledRecipes ?? []);
+    const talents = new Set(
+      patch.knownTalents ??
+        next.recipes
+          .filter((recipe) => !recipe.active && chosen.has(recipe.name))
+          .map((recipe) => recipe.requiredTalent),
+    );
+    for (const talent of next.unlockTalents) talent.known = talents.has(talent.id);
+
     // Absent from pre-v5 patches, which is indistinguishable from "nothing
     // enabled" — the same as a fresh dataset, so no special handling needed.
     if (patch.enabledRecipes) {
       const enabled = new Set(patch.enabledRecipes);
-      for (const recipe of next.recipes) recipe.active = enabled.has(recipe.name);
+      // A product's only recipe ships on and is never offered as a choice, so
+      // one missing from the list is new since the patch was saved, not refused.
+      for (const recipe of next.recipes) {
+        recipe.active = recipe.active || enabled.has(recipe.name);
+      }
     }
 
     // Overlaid on whatever the dataset itself ships, and only for recipes it

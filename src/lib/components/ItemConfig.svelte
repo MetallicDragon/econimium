@@ -97,6 +97,10 @@
     const target = app.data.skills.find((entry) => entry.name === name);
     if (target) target.known = true;
   }
+
+  function talentName(id: string): string {
+    return app.unlockTalentsById.get(id)?.name ?? id;
+  }
 </script>
 
 {#snippet options(choice: RecipeChoice)}
@@ -260,6 +264,15 @@
                     <button class="link" onclick={() => learn(name)}>I have {name}</button>
                   {/each}
                 </span>
+              {:else if gap.reason === 'unknown-talent'}
+                <span class="why">
+                  needs a talent —
+                  {#each gap.talents as id (id)}
+                    <button class="link" onclick={() => app.setTalentKnown(id, true)}>
+                      I have {talentName(id)}
+                    </button>
+                  {/each}
+                </span>
               {/if}
             </span>
             <input
@@ -358,6 +371,28 @@
             {/each}
           </tbody>
         </table>
+      </section>
+    {/if}
+
+    {#if requirements.talents.length > 0}
+      <section>
+        <h3>Talents relied on</h3>
+        <p class="note">
+          Recipes in this item's chain that only a talent unlocks. Untick one and they drop out of
+          pricing.
+        </p>
+        <div class="options">
+          {#each requirements.talents as id (id)}
+            <label class="chip on">
+              <input
+                type="checkbox"
+                checked
+                onchange={(event) => app.setTalentKnown(id, event.currentTarget.checked)}
+              />
+              {talentName(id)}
+            </label>
+          {/each}
+        </div>
       </section>
     {/if}
 

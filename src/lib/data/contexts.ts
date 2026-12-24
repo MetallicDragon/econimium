@@ -55,7 +55,7 @@ export const CONTEXTS: DataContext[] = [
   {
     id: 'lumber-ridge',
     name: 'Lumber Ridge',
-    description: 'Modded server — previous target, still on Eco 0.14.0.3.',
+    description: 'Modded server, on Eco 0.14.3.3.',
     data: lumberRidgeData,
   },
   {
